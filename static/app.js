@@ -5,22 +5,31 @@
     //  Config
     // =========================================================================
     var LANES = [
-        { id: "user",    label: "User",    color: "#4285f4" },
-        { id: "backend", label: "Backend", color: "#34a853" },
-        { id: "gemini",  label: "Gemini",  color: "#fbbc05" },
-        { id: "tool",    label: "Tools",   color: "#ea4335" },
+        { id: "user",    label: "User",          color: "#4285f4" },
+        { id: "backend", label: "Backend",       color: "#34a853" },
+        { id: "gemini",  label: "Gemini",        color: "#fbbc05" },
+        { id: "control", label: "Control Plane", color: "#9c27b0" }, // Meta tools
+        { id: "world",   label: "World",         color: "#ea4335" }, // External tools
     ];
 
     var TYPE_COLORS = {
         user_message:   "#4285f4",
         api_call:       "#34a853",
         model_response: "#fbbc05",
-        function_call:  "#ea4335",
-        tool_result:    "#9c27b0",
+        function_call:  "#ea4335", // Default tool color
+        meta_call:      "#9c27b0", // Meta tool color
+        tool_result:    "#607d8b",
         final_response: "#00bcd4",
         error:          "#f44336",
         thought:        "#ab47bc",
     };
+
+    var META_TOOLS = new Set([
+        "update_hypothesis",
+        "update_todo_list",
+        "update_rubric",
+        "register_system"
+    ]);
 
     // =========================================================================
     //  State
@@ -30,19 +39,15 @@
     var turnCount   = 0;
     var currentView = "sequence";
 
-    var agentState = {
-        hypothesis: null,
-        todo: null,
-        rubric: null,
-        systems: []
-    };
+    // We no longer keep a single global state. 
+    // Instead, we compute state snapshots for every step.
 
     // Sequence diagram incremental state
     var seqInitialized = false;
-    var seqDrawnCount  = 0;      // how many steps already rendered in SVG
-    var seqLaneX       = {};     // cached lane X positions
+    var seqDrawnCount  = 0;
+    var seqLaneX       = {};
 
-    // DAG state — tracks which step IDs are "new" (should animate)
+    // DAG state
     var newStepIds = new Set();
 
     // =========================================================================
@@ -106,7 +111,11 @@
             } else {
                 tabDetails.classList.add("hidden");
                 tabBoard.classList.remove("hidden");
-                renderAgentState();
+                // When switching to board, render state of currently selected step (if any),
+                // or the latest state if none selected.
+                var selectedStepId = detailBadge.textContent;
+                var step = allSteps.find(function(s) { return s.step_number == selectedStepId; });
+                renderAgentState(step ? step.stateSnapshot : getLastState());
             }
         });
     });
@@ -126,10 +135,7 @@
         seqDrawnCount = 0;
         newStepIds = new Set();
         
-        // Reset agent state
-        agentState = { hypothesis: null, todo: null, rubric: null, systems: [] };
-        renderAgentState();
-
+        // Clear UI
         chatMessages.innerHTML = "";
         chatSuggest.style.display = "";
         emptyState.style.display = "";
@@ -137,12 +143,25 @@
         d3.select("#dag-diagram").selectAll("*").remove();
         detailContent.classList.add("hidden");
         detailEmpty.style.display = "";
+        
+        // Reset board
+        renderAgentState(getEmptyState());
     });
 
-    // No close button needed — detail panel is always visible
+    // =========================================================================
+    //  Helpers
+    // =========================================================================
+    function getEmptyState() {
+        return { hypothesis: null, todo: null, rubric: null, systems: [] };
+    }
+
+    function getLastState() {
+        if (allSteps.length > 0) return allSteps[allSteps.length - 1].stateSnapshot;
+        return getEmptyState();
+    }
 
     // =========================================================================
-    //  View switching (no data fetch — just show the right SVG)
+    //  View switching
     // =========================================================================
     function switchView() {
         if (allSteps.length === 0) return;
@@ -150,7 +169,6 @@
         if (currentView === "sequence") {
             dagContainer.classList.add("hidden");
             seqContainer.classList.remove("hidden");
-            // If sequence is behind, catch it up instantly
             if (seqDrawnCount < allSteps.length) {
                 seqEnsureScaffolding();
                 seqResize();
@@ -163,7 +181,6 @@
         } else {
             seqContainer.classList.add("hidden");
             dagContainer.classList.remove("hidden");
-            // DAG always redraws, but with no "new" animations on view switch
             renderDAG(allSteps, new Set());
         }
     }
@@ -207,14 +224,23 @@
             var incomingSteps = data.steps;
             turnCount++;
 
-            // Track which step IDs are new
             newStepIds = new Set();
             incomingSteps.forEach(function (s) { newStepIds.add(s.step_number); });
 
-            allSteps = allSteps.concat(incomingSteps);
+            // Process state snapshots incrementally
+            // We need the previous state to build upon
+            var previousState = getLastState();
+            
+            incomingSteps.forEach(function(step) {
+                // Determine lanes & semantic type
+                enrichStepMetadata(step);
+                
+                // Calculate state
+                step.stateSnapshot = calculateNextState(previousState, step);
+                previousState = step.stateSnapshot;
+            });
 
-            processAgentState(incomingSteps);
-            renderAgentState();
+            allSteps = allSteps.concat(incomingSteps);
 
             addChatItemsForSteps(incomingSteps);
             appendNewSteps(incomingSteps);
@@ -230,38 +256,62 @@
     }
 
     // =========================================================================
-    //  Agent State Management
+    //  Agent State Logic
     // =========================================================================
-    function processAgentState(steps) {
-        steps.forEach(function (step) {
-            if (step.type === "function_call") {
-                var d = step.data || {};
-                var fn = d.function;
-                var args = d.args || {};
-                
-                if (fn === "update_hypothesis") {
-                    agentState.hypothesis = args;
-                } else if (fn === "update_todo_list") {
-                    agentState.todo = args.tasks;
-                } else if (fn === "update_rubric") {
-                    agentState.rubric = args.items;
-                } else if (fn === "register_system") {
-                    // Check duplicate
-                    var exists = agentState.systems.some(function(s) { 
-                        return s.system_name === args.system_name; 
-                    });
-                    if (!exists) {
-                        agentState.systems.push(args);
-                    }
-                }
+    
+    function enrichStepMetadata(step) {
+        // Assign visual lanes based on tool type
+        if (step.type === "function_call" || step.type === "tool_result") {
+            var fnName = step.data.function || "";
+            if (META_TOOLS.has(fnName)) {
+                // Meta tools go to Control Plane
+                if (step.type === "function_call") step.to = "control"; 
+                if (step.type === "tool_result")   step.from = "control";
+                step.visualType = "meta_call"; 
+            } else {
+                // World tools go to World
+                if (step.type === "function_call") step.to = "world";
+                if (step.type === "tool_result")   step.from = "world";
+                step.visualType = "function_call";
             }
-        });
+        } else {
+            step.visualType = step.type;
+        }
     }
 
-    function renderAgentState() {
+    function calculateNextState(prevState, step) {
+        // Deep copy previous state
+        var newState = JSON.parse(JSON.stringify(prevState));
+        
+        if (step.type === "function_call") {
+            var d = step.data || {};
+            var fn = d.function;
+            var args = d.args || {};
+            
+            if (fn === "update_hypothesis") {
+                newState.hypothesis = args;
+            } else if (fn === "update_todo_list") {
+                newState.todo = args.tasks;
+            } else if (fn === "update_rubric") {
+                newState.rubric = args.items;
+            } else if (fn === "register_system") {
+                var exists = newState.systems.some(function(s) { 
+                    return s.system_name === args.system_name; 
+                });
+                if (!exists) {
+                    newState.systems.push(args);
+                }
+            }
+        }
+        return newState;
+    }
+
+    function renderAgentState(state) {
+        if (!state) state = getEmptyState();
+
         // Hypothesis
-        if (agentState.hypothesis) {
-            var h = agentState.hypothesis;
+        if (state.hypothesis) {
+            var h = state.hypothesis;
             var html = "<strong>Hypothesis:</strong> " + (h.hypothesis || "") + "<br><br>";
             if (h.evidence && h.evidence.length) {
                 html += "<strong>Evidence:</strong><ul>" + 
@@ -276,8 +326,8 @@
         }
 
         // To-Do
-        if (agentState.todo && agentState.todo.length) {
-            var html = agentState.todo.map(function(t) {
+        if (state.todo && state.todo.length) {
+            var html = state.todo.map(function(t) {
                 return `<div class="todo-item">
                     <div class="status-icon status-${t.status}"></div>
                     <div>${t.task}</div>
@@ -291,8 +341,8 @@
         }
 
         // Rubric
-        if (agentState.rubric && agentState.rubric.length) {
-            var html = agentState.rubric.map(function(r) {
+        if (state.rubric && state.rubric.length) {
+            var html = state.rubric.map(function(r) {
                 return `<div class="rubric-item">
                     <div class="status-icon status-${r.status}"></div>
                     <div>
@@ -309,8 +359,8 @@
         }
 
         // Systems
-        if (agentState.systems && agentState.systems.length) {
-            var html = agentState.systems.map(function(s) {
+        if (state.systems && state.systems.length) {
+            var html = state.systems.map(function(s) {
                 return `<div>
                     <div class="system-tag">${s.system_name}</div>
                     <div class="system-desc">${s.description}</div>
@@ -331,13 +381,12 @@
         if (currentView === "sequence") {
             seqAppend(incomingSteps);
         } else {
-            // DAG layout depends on all nodes, so redraw — but only animate new
             renderDAG(allSteps, newStepIds);
         }
     }
 
     // =========================================================================
-    //  Chat bubbles (unchanged)
+    //  Chat bubbles
     // =========================================================================
     function addUserBubble(text) {
         var el = document.createElement("div");
@@ -403,9 +452,13 @@
         var header = document.createElement("div");
         header.className = "tool-card-header";
 
+        var isMeta = META_TOOLS.has(d.function);
+        var iconChar = isMeta ? "M" : "fn";
+        var iconClass = isMeta ? "tool-icon meta" : "tool-icon call";
+
         var icon = document.createElement("div");
-        icon.className = "tool-icon call";
-        icon.textContent = "fn";
+        icon.className = iconClass;
+        icon.textContent = iconChar;
         header.appendChild(icon);
 
         var info = document.createElement("div");
@@ -438,9 +491,13 @@
         var header = document.createElement("div");
         header.className = "tool-card-header";
 
+        var isMeta = META_TOOLS.has(d.function);
+        var iconChar = "R";
+        var iconClass = isMeta ? "tool-icon meta-res" : "tool-icon result";
+
         var icon = document.createElement("div");
-        icon.className = "tool-icon result";
-        icon.textContent = "R";
+        icon.className = iconClass;
+        icon.textContent = iconChar;
         header.appendChild(icon);
 
         var info = document.createElement("div");
@@ -511,7 +568,8 @@
     //  Detail panel
     // =========================================================================
     function showDetail(step) {
-        var color = TYPE_COLORS[step.type] || "#4285f4";
+        // Use visual type for color
+        var color = TYPE_COLORS[step.visualType] || TYPE_COLORS[step.type] || "#4285f4";
 
         // Show content, hide empty state
         detailEmpty.style.display = "none";
@@ -529,29 +587,32 @@
 
         // Meta tags
         detailMeta.innerHTML = "";
-        var fromTag = document.createElement("span");
-        fromTag.className = "detail-meta-tag";
-        fromTag.textContent = step.from;
-        fromTag.style.background = (TYPE_COLORS[step.type] || "#555") + "18";
-        fromTag.style.color = "#aaa";
-        detailMeta.appendChild(fromTag);
+        
+        // From/To lanes
+        [step.from, step.to].forEach(function(l, i) {
+            if (i === 1) {
+                var arrow = document.createElement("span");
+                arrow.className = "detail-meta-tag";
+                arrow.textContent = "\u2192";
+                arrow.style.color = "#555";
+                detailMeta.appendChild(arrow);
+            }
+            var tag = document.createElement("span");
+            tag.className = "detail-meta-tag";
+            tag.textContent = l;
+            // Try to find lane color
+            var laneObj = LANES.find(function(x){ return x.id === l; });
+            var c = laneObj ? laneObj.color : "#aaa";
+            tag.style.background = c + "18";
+            tag.style.color = c;
+            tag.style.border = "1px solid " + c + "44";
+            detailMeta.appendChild(tag);
+        });
 
-        var arrow = document.createElement("span");
-        arrow.className = "detail-meta-tag";
-        arrow.textContent = "\u2192";
-        arrow.style.color = "#555";
-        detailMeta.appendChild(arrow);
-
-        var toTag = document.createElement("span");
-        toTag.className = "detail-meta-tag";
-        toTag.textContent = step.to;
-        toTag.style.background = (TYPE_COLORS[step.type] || "#555") + "18";
-        toTag.style.color = "#aaa";
-        detailMeta.appendChild(toTag);
-
+        // Type tag
         var typeTag = document.createElement("span");
         typeTag.className = "detail-meta-tag";
-        typeTag.textContent = step.type;
+        typeTag.textContent = step.visualType || step.type;
         typeTag.style.background = color + "22";
         typeTag.style.color = color;
         detailMeta.appendChild(typeTag);
@@ -564,6 +625,15 @@
 
         // JSON data
         detailJson.textContent = JSON.stringify(step.data, null, 2);
+
+        // Update Board State based on this step (Time Travel)
+        if (step.stateSnapshot) {
+            renderAgentState(step.stateSnapshot);
+        }
+        
+        // Switch to details tab automatically if in board view?
+        // Maybe optional. User might want to click through steps and see board update.
+        // Let's keep the user on their current tab.
     }
 
     function truncate(str, max) {
@@ -574,7 +644,7 @@
     //  SEQUENCE DIAGRAM — incremental
     // =========================================================================
     var SEQ = {
-        LANE_SPACING: 200, HEADER_Y: 40, STEP_START_Y: 90, STEP_SPACING: 60,
+        LANE_SPACING: 160, HEADER_Y: 40, STEP_START_Y: 90, STEP_SPACING: 60,
         MARGIN: { left: 50, right: 50, top: 16, bottom: 30 },
         ARROW_DUR: 300, PACKET_DUR: 350,
     };
@@ -611,7 +681,7 @@
         headers.append("text").attr("text-anchor", "middle").attr("dy", "0.35em")
             .text(function (d) { return d.label; });
 
-        // Lifelines (will be extended in seqResize)
+        // Lifelines
         var lifeG = svg.append("g").attr("class", "seq-lifelines");
         LANES.forEach(function (l) {
             lifeG.append("line").attr("class", "lifeline")
@@ -639,7 +709,6 @@
             .attr("y2", svgH - SEQ.MARGIN.bottom);
     }
 
-    /** Append only the new steps, with animation */
     function seqAppend(incomingSteps) {
         seqEnsureScaffolding();
         seqResize();
@@ -659,17 +728,16 @@
             incomingSteps.length * 80 + 400);
     }
 
-    /**
-     * Draw a single step in the sequence diagram.
-     * @param {boolean} animate - true for animated entry, false for instant
-     */
     function seqDrawStep(step, index, animate) {
         var svg = d3.select("#sequence-diagram");
         var stepsG = svg.select(".seq-steps");
 
         var y = SEQ.MARGIN.top + SEQ.STEP_START_Y + index * SEQ.STEP_SPACING;
+        
+        // Use dynamically assigned 'from'/'to' which might be Control Plane or World
         var fromX = seqLaneX[step.from], toX = seqLaneX[step.to];
-        var color = TYPE_COLORS[step.type] || "#888";
+        var color = TYPE_COLORS[step.visualType] || TYPE_COLORS[step.type] || "#888";
+        
         if (fromX === undefined || toX === undefined) return;
 
         var g = stepsG.append("g")
@@ -694,7 +762,7 @@
             var p = "M " + fromX + " " + (y - 4) + " C " + (fromX + 45) + " " + (y - 18) +
                     ", " + (fromX + 45) + " " + (y + 18) + ", " + fromX + " " + (y + 4);
             var arrowPath = g.append("path").attr("class", "step-arrow").attr("d", p)
-                .attr("stroke", color).attr("marker-end", "url(#seq-arrow-" + step.type + ")");
+                .attr("stroke", color).attr("marker-end", "url(#seq-arrow-" + step.visualType + ")"); // visualType
             if (animate) {
                 var len = arrowPath.node().getTotalLength();
                 arrowPath.attr("stroke-dasharray", len).attr("stroke-dashoffset", len)
@@ -704,7 +772,7 @@
             var arrow = g.append("line").attr("class", "step-arrow")
                 .attr("x1", fromX).attr("y1", y)
                 .attr("x2", animate ? fromX : toX).attr("y2", y)
-                .attr("stroke", color).attr("marker-end", "url(#seq-arrow-" + step.type + ")");
+                .attr("stroke", color).attr("marker-end", "url(#seq-arrow-" + step.visualType + ")"); // visualType
 
             if (animate) {
                 arrow.transition().duration(SEQ.ARROW_DUR).attr("x2", toX).on("end", function () {
@@ -738,7 +806,7 @@
     }
 
     // =========================================================================
-    //  DAG VIEW — redraws layout but only animates new nodes/edges
+    //  DAG VIEW
     // =========================================================================
     var DAG = {
         NODE_W: 170, NODE_H: 50,
@@ -810,10 +878,6 @@
         return { nodes: nodes, edges: edges, layers: layers, byId: byId };
     }
 
-    /**
-     * Render the DAG. Always clears & redraws (layout depends on all nodes),
-     * but only animates nodes/edges whose step_number is in animateIds.
-     */
     function renderDAG(steps, animateIds) {
         d3.select("#dag-diagram").selectAll("*").remove();
 
@@ -861,8 +925,10 @@
             var x2 = tgt.x + DAG.NODE_W / 2, y2 = tgt.y;
             var midY = (y1 + y2) / 2;
             var pathD = "M " + x1 + " " + y1 + " C " + x1 + " " + midY + ", " + x2 + " " + midY + ", " + x2 + " " + y2;
-            var edgeColor = TYPE_COLORS[src.step.type] || "#555";
-            var markerType = TYPE_COLORS[src.step.type] ? src.step.type : "generic";
+            
+            var visualType = src.step.visualType || src.step.type;
+            var edgeColor = TYPE_COLORS[visualType] || "#555";
+            var markerType = TYPE_COLORS[visualType] ? visualType : "generic";
 
             var isNew = animateIds.has(src.id) || animateIds.has(tgt.id);
 
@@ -891,7 +957,8 @@
         var nodeGroup = svg.append("g");
         var newNodeIndex = 0;
         nodes.forEach(function (n) {
-            var color = TYPE_COLORS[n.step.type] || "#555";
+            var visualType = n.step.visualType || n.step.type;
+            var color = TYPE_COLORS[visualType] || "#555";
             var isNew = animateIds.has(n.id);
 
             var g = nodeGroup.append("g")
@@ -921,7 +988,6 @@
                 .text(n.step.timestamp_ms + "ms");
         });
 
-        // Scroll to bottom to show new nodes
         if (animateIds.size > 0) {
             var vizScroll = document.getElementById("viz-scroll");
             setTimeout(function () { vizScroll.scrollTop = vizScroll.scrollHeight; },

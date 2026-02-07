@@ -211,6 +211,10 @@ header h1 {
 .tool-icon.call { background: #ea433522; color: #ea4335; border: 1px solid #ea433544; }
 .tool-icon.result { background: #9c27b022; color: #9c27b0; border: 1px solid #9c27b044; }
 
+/* Meta tools (Control Plane) */
+.tool-icon.meta { background: #9c27b022; color: #9c27b0; border: 1px solid #9c27b044; }
+.tool-icon.meta-res { background: #607d8b22; color: #607d8b; border: 1px solid #607d8b44; }
+
 .tool-card-name {
     font-weight: 600;
     color: #ccc;
