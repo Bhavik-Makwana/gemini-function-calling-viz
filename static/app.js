@@ -225,30 +225,34 @@
         scrollChat();
     }
 
-    function addThoughtCard(step) {
+    function addModelResponseCard(step) {
         var d = step.data || {};
         var card = document.createElement("div");
-        card.className = "chat-thought-card";
+        card.className = "chat-model-card";
 
         var header = document.createElement("div");
-        header.className = "thought-card-header";
-
-        var icon = document.createElement("div");
-        icon.className = "thought-icon";
-        icon.textContent = "Th";
-        header.appendChild(icon);
-
-        var title = document.createElement("div");
-        title.className = "thought-card-title";
-        title.textContent = "Reasoning";
-        header.appendChild(title);
-
+        header.className = "model-card-header";
+        header.innerHTML = `
+            <div class="model-icon">P</div>
+            <div class="model-card-info">
+                <div class="model-card-title">Agent Plan</div>
+                <div class="model-card-subtitle">Preparing to call ${d.function_calls ? d.function_calls.length : 0} tool(s)</div>
+            </div>
+        `;
         card.appendChild(header);
 
-        var body = document.createElement("div");
-        body.className = "thought-card-body";
-        body.textContent = d.text || "";
-        card.appendChild(body);
+        if (d.thought) {
+            var rationale = document.createElement("details");
+            rationale.className = "model-rationale";
+            var summary = document.createElement("summary");
+            summary.textContent = "View Rationale";
+            rationale.appendChild(summary);
+            var content = document.createElement("div");
+            content.className = "rationale-content";
+            content.textContent = d.thought;
+            rationale.appendChild(content);
+            card.appendChild(rationale);
+        }
 
         header.addEventListener("click", function () { showDetail(step); });
         chatMessages.appendChild(card);
@@ -353,7 +357,7 @@
     function addChatItemsForSteps(steps) {
         steps.forEach(function (step) {
             switch (step.type) {
-                case "thought":        addThoughtCard(step); break;
+                case "model_response": addModelResponseCard(step); break;
                 case "function_call":  addToolCallCard(step); break;
                 case "tool_result":    addToolResultCard(step); break;
                 case "final_response":

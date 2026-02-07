@@ -7,9 +7,15 @@ from tools import AVAILABLE_FUNCTIONS, TOOL_DECLARATIONS
 
 client = genai.Client()
 tools_config = types.Tool(function_declarations=TOOL_DECLARATIONS)
-config = types.GenerateContentConfig(tools=[tools_config])
+config = types.GenerateContentConfig(
+    tools=[tools_config],
+    thinking_config=types.ThinkingConfig(
+        include_thoughts=True,
+        thinking_level='medium',
+    )
+)
 
-MODEL = "gemini-2.0-flash"
+MODEL = "gemini-3-flash-preview"
 
 
 def run_function_calling_loop(prompt: str, contents: list | None = None, step_offset: int = 0) -> tuple[list[dict], list]:
@@ -78,31 +84,32 @@ def run_function_calling_loop(prompt: str, contents: list | None = None, step_of
 
         parts = response.candidates[0].content.parts
         function_calls = [p for p in parts if p.function_call]
-        text_parts = [p.text for p in parts if p.text]
+        
+        # Extract reasoning
+        thought_parts = [p.text for p in parts if p.thought and p.text]
+        text_parts = [p.text for p in parts if not p.thought and p.text]
+        all_reasoning = "\n".join(thought_parts + text_parts)
 
         if not function_calls:
             text = response.text if response.text else ""
-            add_step("final_response", "gemini", "backend", "Final answer", {"text": text})
+            add_step("final_response", "gemini", "backend", "Final answer", {
+                "text": text,
+                "thought": all_reasoning 
+            })
             add_step("final_response", "backend", "user", "Display result", {"text": text})
-            # Add model response to conversation for multi-turn continuity
             contents.append(response.candidates[0].content)
             break
-
-        # If there are text parts alongside function calls, log them as thoughts
-        if text_parts:
-            combined_thought = "\n".join(text_parts)
-            add_step("thought", "gemini", "backend", "Reasoning", {"text": combined_thought})
 
         # Model requested tool calls
         call_names = [fc.function_call.name for fc in function_calls]
 
-        # Snapshot context for debugging (Deep Understanding)
+        # Snapshot context for debugging
         context_snapshot = []
         for c in contents:
             c_parts = []
             for p in c.parts:
                 if p.text:
-                    c_parts.append({"text": p.text})
+                    c_parts.append({"text": p.text, "thought": getattr(p, 'thought', False)})
                 elif p.function_call:
                     c_parts.append({"function_call": {"name": p.function_call.name, "args": dict(p.function_call.args)}})
                 elif p.function_response:
@@ -110,7 +117,8 @@ def run_function_calling_loop(prompt: str, contents: list | None = None, step_of
             context_snapshot.append({"role": c.role, "parts": c_parts})
 
         add_step("model_response", "gemini", "backend",
-                 f"Request {len(function_calls)} tool(s): {', '.join(call_names)}", {
+                 f"Plan: {', '.join(call_names)}", {
+                     "thought": all_reasoning,
                      "function_calls": [
                          {"name": fc.function_call.name, "args": dict(fc.function_call.args)}
                          for fc in function_calls

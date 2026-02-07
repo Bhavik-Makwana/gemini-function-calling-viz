@@ -234,35 +234,34 @@ header h1 {
     word-break: break-word;
 }
 
-/* Thought card */
-.chat-thought-card {
+/* Model Plan card */
+.chat-model-card {
     align-self: flex-start;
     max-width: 90%;
     border-radius: 10px;
-    border: 1px solid #ab47bc44;
+    border: 1px solid #fbbc0544;
     overflow: hidden;
     animation: bubble-in 0.25s ease-out;
     font-size: 0.82rem;
     margin-bottom: 6px;
+    background: #1a1d27;
 }
 
-.thought-card-header {
+.model-card-header {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 8px 12px;
-    background: #1a1d27;
+    gap: 10px;
+    padding: 10px 14px;
     cursor: pointer;
-    border-bottom: 1px solid #1e2130;
 }
 
-.thought-card-header:hover {
+.model-card-header:hover {
     background: #1e2235;
 }
 
-.thought-icon {
-    width: 22px;
-    height: 22px;
+.model-icon {
+    width: 24px;
+    height: 24px;
     border-radius: 6px;
     display: flex;
     align-items: center;
@@ -270,24 +269,55 @@ header h1 {
     font-size: 11px;
     font-weight: 700;
     flex-shrink: 0;
-    background: #ab47bc22;
-    color: #ab47bc;
-    border: 1px solid #ab47bc44;
+    background: #fbbc0522;
+    color: #fbbc05;
+    border: 1px solid #fbbc0544;
 }
 
-.thought-card-title {
+.model-card-title {
     font-weight: 600;
-    color: #d1c4e9;
+    color: #e0e0e0;
 }
 
-.thought-card-body {
-    padding: 10px 14px;
+.model-card-subtitle {
+    font-size: 0.72rem;
+    color: #777;
+}
+
+.model-rationale {
+    border-top: 1px solid #1e2130;
     background: #0f1117;
-    color: #e0e0e0;
-    line-height: 1.45;
+}
+
+.model-rationale summary {
+    padding: 6px 14px;
+    font-size: 0.72rem;
+    color: #fbbc05;
+    cursor: pointer;
+    font-weight: 600;
+    list-style: none;
+    display: flex;
+    align-items: center;
+}
+
+.model-rationale summary::before {
+    content: "▶";
+    font-size: 8px;
+    margin-right: 6px;
+    transition: transform 0.2s;
+}
+
+.model-rationale[open] summary::before {
+    transform: rotate(90deg);
+}
+
+.rationale-content {
+    padding: 0 14px 12px;
+    font-size: 0.78rem;
+    line-height: 1.5;
+    color: #aaa;
     white-space: pre-wrap;
     font-style: italic;
-    color: #aaa;
 }
 
 /* Typing / loading indicator */
