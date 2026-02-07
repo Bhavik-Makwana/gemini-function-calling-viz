@@ -38,6 +38,7 @@
     var allSteps    = [];
     var turnCount   = 0;
     var currentView = "sequence";
+    var selectedStepId = null;
 
     // We no longer keep a single global state. 
     // Instead, we compute state snapshots for every step.
@@ -49,6 +50,7 @@
 
     // DAG state
     var newStepIds = new Set();
+    var expandedClusters = new Set();
 
     // =========================================================================
     //  DOM
@@ -60,6 +62,7 @@
     var emptyState    = document.getElementById("empty-state");
     var seqContainer  = document.getElementById("diagram-container");
     var dagContainer  = document.getElementById("dag-container");
+    var stickyHypothesisText = document.getElementById("sticky-hypothesis-text");
     
     // Panel elements
     var detailEmpty   = document.getElementById("detail-empty");
@@ -134,6 +137,8 @@
         seqInitialized = false;
         seqDrawnCount = 0;
         newStepIds = new Set();
+        expandedClusters = new Set();
+        selectedStepId = null;
         
         // Clear UI
         chatMessages.innerHTML = "";
@@ -143,6 +148,7 @@
         d3.select("#dag-diagram").selectAll("*").remove();
         detailContent.classList.add("hidden");
         detailEmpty.style.display = "";
+        stickyHypothesisText.textContent = "Waiting for data...";
         
         // Reset board
         renderAgentState(getEmptyState());
@@ -308,6 +314,14 @@
 
     function renderAgentState(state) {
         if (!state) state = getEmptyState();
+
+        // Update Sticky Header
+        if (state.hypothesis && state.hypothesis.hypothesis) {
+            stickyHypothesisText.textContent = state.hypothesis.hypothesis;
+            document.getElementById("sticky-hypothesis").classList.remove("hidden");
+        } else {
+            stickyHypothesisText.textContent = "No active hypothesis.";
+        }
 
         // Hypothesis
         if (state.hypothesis) {
@@ -568,6 +582,16 @@
     //  Detail panel
     // =========================================================================
     function showDetail(step) {
+        selectedStepId = step.step_number;
+
+        // Visual feedback in diagrams
+        d3.selectAll(".step-group").classed("selected", function() { 
+            return d3.select(this).attr("data-step") == selectedStepId; 
+        });
+        d3.selectAll(".dag-node").classed("selected", function() { 
+            return d3.select(this).attr("data-step") == selectedStepId; 
+        });
+
         // Use visual type for color
         var color = TYPE_COLORS[step.visualType] || TYPE_COLORS[step.type] || "#4285f4";
 
@@ -742,6 +766,7 @@
 
         var g = stepsG.append("g")
             .attr("class", "step-group")
+            .classed("selected", step.step_number === selectedStepId)
             .attr("data-step", step.step_number)
             .on("click", function () { showDetail(step); });
 
@@ -816,54 +841,76 @@
     };
 
     function buildDAGGraph(steps) {
-        var nodes = steps.map(function (s) {
-            return { id: s.step_number, step: s, label: s.label, type: s.type,
-                     from: s.from, to: s.to, layer: 0, col: 0, x: 0, y: 0 };
-        });
-
-        var edges = [];
+        // Clustering logic: Group consecutive 'World' events
+        var clusteredNodes = [];
         var i = 0;
-        while (i < nodes.length) {
-            var node = nodes[i];
-            if (node.step.type === "model_response" && node.step.data.function_calls) {
-                var numCalls = node.step.data.function_calls.length;
-                if (i > 0) edges.push({ source: nodes[i - 1].id, target: node.id });
-                var pairStart = i + 1;
-                var pairEnd = pairStart + numCalls * 2;
-                for (var p = pairStart; p < pairEnd && p < nodes.length; p += 2) {
-                    edges.push({ source: node.id, target: nodes[p].id });
-                    if (p + 1 < nodes.length) edges.push({ source: nodes[p].id, target: nodes[p + 1].id });
-                    if (p + 1 < nodes.length && pairEnd < nodes.length) {
-                        edges.push({ source: nodes[p + 1].id, target: nodes[pairEnd].id });
+        
+        while (i < steps.length) {
+            var s = steps[i];
+            
+            // Check if this is a candidate for clustering (World interaction)
+            // We cluster function_call + tool_result pairs, or sequences of them
+            var isWorld = (s.visualType === "function_call" || s.visualType === "tool_result");
+            
+            if (isWorld) {
+                // Look ahead for more World interactions
+                var cluster = [s];
+                var j = i + 1;
+                while (j < steps.length) {
+                    var next = steps[j];
+                    if (next.visualType === "function_call" || next.visualType === "tool_result") {
+                        cluster.push(next);
+                        j++;
+                    } else {
+                        break;
                     }
                 }
-                i = pairEnd;
-                continue;
+                
+                // If we found a cluster of size >= 2 (or whatever threshold), create a cluster node
+                // BUT only if it is NOT expanded
+                var clusterId = "cluster_" + cluster[0].step_number;
+                
+                if (cluster.length > 1 && !expandedClusters.has(clusterId)) {
+                    clusteredNodes.push({
+                        id: clusterId,
+                        type: "cluster",
+                        label: "System Activity",
+                        count: cluster.length,
+                        subSteps: cluster,
+                        step: cluster[0], // Representative
+                        visualType: "cluster",
+                        layer: 0, col: 0, x: 0, y: 0
+                    });
+                    i = j; // Skip consumed steps
+                    continue;
+                }
             }
-            if (i > 0 && !edges.some(function (e) { return e.target === node.id; })) {
-                edges.push({ source: nodes[i - 1].id, target: node.id });
-            }
+            
+            // Default: emit single node
+            clusteredNodes.push({ 
+                id: s.step_number, 
+                step: s, 
+                label: s.label, 
+                type: s.type,
+                visualType: s.visualType,
+                layer: 0, col: 0, x: 0, y: 0 
+            });
             i++;
         }
 
-        var byId = {};
-        nodes.forEach(function (n) { byId[n.id] = n; });
-        var inEdges = {};
-        nodes.forEach(function (n) { inEdges[n.id] = []; });
-        edges.forEach(function (e) { inEdges[e.target].push(e.source); });
-
-        var visited = {}, order = [];
-        function topo(id) {
-            if (visited[id]) return;
-            visited[id] = true;
-            inEdges[id].forEach(function (s) { topo(s); });
-            order.push(id);
+        var nodes = clusteredNodes;
+        
+        // Build edges based on the new node set
+        var edges = [];
+        for (var k = 0; k < nodes.length - 1; k++) {
+            // Simplified edge logic for clusters: connect sequentially
+            edges.push({ source: nodes[k].id, target: nodes[k+1].id });
         }
-        nodes.forEach(function (n) { topo(n.id); });
-        order.forEach(function (id) {
-            var parents = inEdges[id];
-            byId[id].layer = parents.length === 0 ? 0 :
-                Math.max.apply(null, parents.map(function (p) { return byId[p].layer; })) + 1;
+
+        // Re-calculate layers (simple topo sort approximation or just sequential for clusters)
+        nodes.forEach(function(n, idx) { 
+            n.layer = idx; 
+            n.col = 0; 
         });
 
         var layers = {};
@@ -871,9 +918,9 @@
             if (!layers[n.layer]) layers[n.layer] = [];
             layers[n.layer].push(n);
         });
-        Object.values(layers).forEach(function (ln) {
-            ln.forEach(function (n, ci) { n.col = ci; });
-        });
+
+        var byId = {};
+        nodes.forEach(function(n) { byId[n.id] = n; });
 
         return { nodes: nodes, edges: edges, layers: layers, byId: byId };
     }
@@ -905,6 +952,12 @@
             .attr("viewBox", "0 0 10 10").attr("refX", 10).attr("refY", 5)
             .attr("markerWidth", 7).attr("markerHeight", 7).attr("orient", "auto")
             .append("path").attr("d", "M 0 1 L 10 5 L 0 9 z").attr("fill", "#666");
+        
+        // Cluster marker
+        defs.append("marker").attr("id", "dag-arrow-cluster")
+            .attr("viewBox", "0 0 10 10").attr("refX", 10).attr("refY", 5)
+            .attr("markerWidth", 7).attr("markerHeight", 7).attr("orient", "auto")
+            .append("path").attr("d", "M 0 1 L 10 5 L 0 9 z").attr("fill", "#666");
 
         // Positions
         nodes.forEach(function (n) {
@@ -928,12 +981,19 @@
             
             var visualType = src.step.visualType || src.step.type;
             var edgeColor = TYPE_COLORS[visualType] || "#555";
+            if (visualType === "cluster") edgeColor = "#666";
+            
             var markerType = TYPE_COLORS[visualType] ? visualType : "generic";
+            if (visualType === "cluster") markerType = "cluster";
 
             var isNew = animateIds.has(src.id) || animateIds.has(tgt.id);
 
             var path = edgeGroup.append("path").attr("class", "dag-edge").attr("d", pathD)
                 .attr("stroke", edgeColor).attr("marker-end", "url(#dag-arrow-" + markerType + ")");
+            
+            if (src.type === "cluster") {
+                path.attr("stroke-dasharray", "4,4");
+            }
 
             if (isNew) {
                 var totalLen = path.node().getTotalLength();
@@ -960,12 +1020,26 @@
             var visualType = n.step.visualType || n.step.type;
             var color = TYPE_COLORS[visualType] || "#555";
             var isNew = animateIds.has(n.id);
+            var isCluster = (n.type === "cluster");
 
             var g = nodeGroup.append("g")
-                .attr("class", "dag-node")
-                .attr("data-step", n.step.step_number)
+                .attr("class", "dag-node type-" + visualType) // Add class for CSS styling
+                .classed("selected", n.id == selectedStepId)
+                .attr("data-step", n.id)
                 .attr("transform", "translate(" + n.x + "," + n.y + ")")
-                .on("click", function () { showDetail(n.step); });
+                .on("click", function () { 
+                    if (isCluster) {
+                        // Toggle expand
+                        if (expandedClusters.has(n.id)) {
+                            expandedClusters.delete(n.id);
+                        } else {
+                            expandedClusters.add(n.id);
+                        }
+                        renderDAG(allSteps, new Set()); // Re-render without animation
+                    } else {
+                        showDetail(n.step); 
+                    }
+                });
 
             if (isNew) {
                 var idx = newNodeIndex++;
@@ -973,19 +1047,37 @@
             }
 
             g.append("rect").attr("width", DAG.NODE_W).attr("height", DAG.NODE_H)
-                .attr("fill", color + "18").attr("stroke", color);
-            g.append("circle").attr("cx", 16).attr("cy", DAG.NODE_H / 2).attr("r", 10)
-                .attr("fill", color + "44").attr("stroke", color).attr("stroke-width", 1.5);
-            g.append("text").attr("x", 16).attr("y", DAG.NODE_H / 2)
-                .attr("text-anchor", "middle").attr("dy", "0.35em")
-                .attr("fill", color).attr("font-size", "9px").attr("font-weight", "700")
-                .text(n.step.step_number);
-            g.append("text").attr("class", "node-sublabel").attr("x", 32).attr("y", 15)
-                .text(n.step.from + " \u2192 " + n.step.to);
-            g.append("text").attr("class", "node-label").attr("x", 32).attr("y", 31)
-                .text(truncate(n.step.label, 18));
-            g.append("text").attr("class", "node-sublabel").attr("x", 32).attr("y", 44)
-                .text(n.step.timestamp_ms + "ms");
+                .attr("fill", isCluster ? "#1a1d27" : color + "18")
+                .attr("stroke", isCluster ? "#666" : color);
+            
+            if (!isCluster) {
+                g.append("circle").attr("cx", 16).attr("cy", DAG.NODE_H / 2).attr("r", 10)
+                    .attr("fill", color + "44").attr("stroke", color).attr("stroke-width", 1.5);
+                g.append("text").attr("x", 16).attr("y", DAG.NODE_H / 2)
+                    .attr("text-anchor", "middle").attr("dy", "0.35em")
+                    .attr("fill", color).attr("font-size", "9px").attr("font-weight", "700")
+                    .text(n.step.step_number);
+            } else {
+                // Folder icon or similar for cluster
+                g.append("text").attr("x", 16).attr("y", DAG.NODE_H / 2)
+                    .attr("text-anchor", "middle").attr("dy", "0.35em")
+                    .attr("fill", "#aaa").attr("font-size", "14px").text("📂");
+            }
+
+            // Labels
+            if (isCluster) {
+                g.append("text").attr("class", "node-label").attr("x", 32).attr("y", 20)
+                    .text(n.label);
+                g.append("text").attr("class", "node-sublabel").attr("x", 32).attr("y", 36)
+                    .text(n.count + " actions (Click to expand)");
+            } else {
+                g.append("text").attr("class", "node-sublabel").attr("x", 32).attr("y", 15)
+                    .text(n.step.from + " \u2192 " + n.step.to);
+                g.append("text").attr("class", "node-label").attr("x", 32).attr("y", 31)
+                    .text(truncate(n.step.label, 18));
+                g.append("text").attr("class", "node-sublabel").attr("x", 32).attr("y", 44)
+                    .text(n.step.timestamp_ms + "ms");
+            }
         });
 
         if (animateIds.size > 0) {
