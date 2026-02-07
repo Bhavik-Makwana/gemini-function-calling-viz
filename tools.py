@@ -1,0 +1,175 @@
+import random
+
+
+# --- Tool Functions ---
+
+def get_weather(city: str, unit: str = "celsius") -> dict:
+    """Returns simulated weather data for a given city."""
+    weather_data = {
+        "London": {"temp_c": 12, "condition": "Cloudy", "humidity": 78},
+        "Tokyo": {"temp_c": 22, "condition": "Sunny", "humidity": 55},
+        "New York": {"temp_c": 18, "condition": "Partly Cloudy", "humidity": 62},
+        "Sydney": {"temp_c": 26, "condition": "Sunny", "humidity": 45},
+        "Paris": {"temp_c": 14, "condition": "Rainy", "humidity": 85},
+    }
+
+    data = weather_data.get(city, {
+        "temp_c": random.randint(5, 35),
+        "condition": random.choice(["Sunny", "Cloudy", "Rainy", "Windy"]),
+        "humidity": random.randint(30, 90),
+    })
+
+    temp = data["temp_c"]
+    if unit.lower() == "fahrenheit":
+        temp = round(temp * 9 / 5 + 32)
+        unit_label = "F"
+    else:
+        unit_label = "C"
+
+    return {
+        "city": city,
+        "temperature": temp,
+        "unit": unit_label,
+        "condition": data["condition"],
+        "humidity": data["humidity"],
+    }
+
+
+def create_bar_chart(title: str, labels: list[str], values: list[float]) -> dict:
+    """Creates a bar chart and returns the result."""
+    return {
+        "status": "success",
+        "message": f"Bar chart '{title}' created successfully with {len(labels)} data points.",
+        "chart_id": f"chart_{random.randint(100, 999)}",
+        "title": title,
+        "labels": labels,
+        "values": values,
+    }
+
+
+def search_database(query: str, table: str = "products", limit: int = 5) -> dict:
+    """Searches simulated database tables."""
+    tables = {
+        "products": [
+            {"id": 1, "name": "Laptop Pro", "category": "electronics", "price": 1299.99},
+            {"id": 2, "name": "Wireless Mouse", "category": "electronics", "price": 29.99},
+            {"id": 3, "name": "USB-C Hub", "category": "electronics", "price": 49.99},
+            {"id": 4, "name": "Monitor 27\"", "category": "electronics", "price": 399.99},
+            {"id": 5, "name": "Keyboard Mech", "category": "electronics", "price": 89.99},
+            {"id": 6, "name": "Headphones", "category": "electronics", "price": 199.99},
+            {"id": 7, "name": "Webcam HD", "category": "electronics", "price": 79.99},
+            {"id": 8, "name": "Desk Lamp", "category": "office", "price": 34.99},
+        ],
+        "sales": [
+            {"id": 1, "quarter": "Q1", "revenue": 150000, "units": 1200},
+            {"id": 2, "quarter": "Q2", "revenue": 220000, "units": 1800},
+            {"id": 3, "quarter": "Q3", "revenue": 180000, "units": 1500},
+            {"id": 4, "quarter": "Q4", "revenue": 310000, "units": 2500},
+        ],
+        "customers": [
+            {"id": 1, "name": "Acme Corp", "region": "North", "spend": 45000},
+            {"id": 2, "name": "Beta Inc", "region": "South", "spend": 32000},
+            {"id": 3, "name": "Gamma LLC", "region": "East", "spend": 67000},
+            {"id": 4, "name": "Delta Co", "region": "West", "spend": 28000},
+        ],
+    }
+
+    table_data = tables.get(table.lower(), [])
+    if not table_data:
+        return {"error": f"Table '{table}' not found", "available_tables": list(tables.keys())}
+
+    query_lower = query.lower()
+    results = [
+        row for row in table_data
+        if any(query_lower in str(v).lower() for v in row.values())
+    ]
+
+    if not results:
+        results = table_data
+
+    results = results[:limit]
+
+    return {
+        "table": table,
+        "query": query,
+        "count": len(results),
+        "results": results,
+    }
+
+
+# --- Gemini Tool Declarations ---
+
+TOOL_DECLARATIONS = [
+    {
+        "name": "get_weather",
+        "description": "Gets the current weather for a specified city. Returns temperature, condition, and humidity.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "city": {
+                    "type": "string",
+                    "description": "The city name to get weather for (e.g., 'London', 'Tokyo').",
+                },
+                "unit": {
+                    "type": "string",
+                    "enum": ["celsius", "fahrenheit"],
+                    "description": "Temperature unit. Defaults to celsius.",
+                },
+            },
+            "required": ["city"],
+        },
+    },
+    {
+        "name": "create_bar_chart",
+        "description": "Creates a bar chart given a title, labels, and corresponding values.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "title": {
+                    "type": "string",
+                    "description": "The title for the chart.",
+                },
+                "labels": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "List of labels for the data points.",
+                },
+                "values": {
+                    "type": "array",
+                    "items": {"type": "number"},
+                    "description": "List of numerical values corresponding to the labels.",
+                },
+            },
+            "required": ["title", "labels", "values"],
+        },
+    },
+    {
+        "name": "search_database",
+        "description": "Searches a simulated database table. Available tables: products, sales, customers.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Search query string to filter results.",
+                },
+                "table": {
+                    "type": "string",
+                    "enum": ["products", "sales", "customers"],
+                    "description": "The database table to search. Defaults to 'products'.",
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "Maximum number of results to return. Defaults to 5.",
+                },
+            },
+            "required": ["query"],
+        },
+    },
+]
+
+AVAILABLE_FUNCTIONS = {
+    "get_weather": get_weather,
+    "create_bar_chart": create_bar_chart,
+    "search_database": search_database,
+}
