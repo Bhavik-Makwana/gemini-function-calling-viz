@@ -30,6 +30,13 @@
     var turnCount   = 0;
     var currentView = "sequence";
 
+    var agentState = {
+        hypothesis: null,
+        todo: null,
+        rubric: null,
+        systems: []
+    };
+
     // Sequence diagram incremental state
     var seqInitialized = false;
     var seqDrawnCount  = 0;      // how many steps already rendered in SVG
@@ -48,12 +55,21 @@
     var emptyState    = document.getElementById("empty-state");
     var seqContainer  = document.getElementById("diagram-container");
     var dagContainer  = document.getElementById("dag-container");
+    
+    // Panel elements
     var detailEmpty   = document.getElementById("detail-empty");
     var detailContent = document.getElementById("detail-content");
     var detailBadge   = document.getElementById("detail-badge");
     var detailTitle   = document.getElementById("detail-title");
     var detailMeta    = document.getElementById("detail-meta");
     var detailJson    = document.getElementById("detail-json");
+    
+    var tabDetails    = document.getElementById("tab-details");
+    var tabBoard      = document.getElementById("tab-board");
+    var boardHypothesis = document.getElementById("board-hypothesis-content");
+    var boardTodo       = document.getElementById("board-todo-content");
+    var boardRubric     = document.getElementById("board-rubric-content");
+    var boardSystems    = document.getElementById("board-systems-content");
 
     // =========================================================================
     //  Events
@@ -78,6 +94,23 @@
         });
     });
 
+    // Tab switching
+    document.querySelectorAll(".panel-tab").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+            document.querySelectorAll(".panel-tab").forEach(function (b) { b.classList.remove("active"); });
+            btn.classList.add("active");
+            
+            if (btn.dataset.tab === "details") {
+                tabDetails.classList.remove("hidden");
+                tabBoard.classList.add("hidden");
+            } else {
+                tabDetails.classList.add("hidden");
+                tabBoard.classList.remove("hidden");
+                renderAgentState();
+            }
+        });
+    });
+
     document.getElementById("new-chat-btn").addEventListener("click", function () {
         if (sessionId) {
             fetch("/api/reset", {
@@ -92,6 +125,11 @@
         seqInitialized = false;
         seqDrawnCount = 0;
         newStepIds = new Set();
+        
+        // Reset agent state
+        agentState = { hypothesis: null, todo: null, rubric: null, systems: [] };
+        renderAgentState();
+
         chatMessages.innerHTML = "";
         chatSuggest.style.display = "";
         emptyState.style.display = "";
@@ -175,6 +213,9 @@
 
             allSteps = allSteps.concat(incomingSteps);
 
+            processAgentState(incomingSteps);
+            renderAgentState();
+
             addChatItemsForSteps(incomingSteps);
             appendNewSteps(incomingSteps);
         })
@@ -186,6 +227,101 @@
             sendBtn.disabled = false;
             promptInput.focus();
         });
+    }
+
+    // =========================================================================
+    //  Agent State Management
+    // =========================================================================
+    function processAgentState(steps) {
+        steps.forEach(function (step) {
+            if (step.type === "function_call") {
+                var d = step.data || {};
+                var fn = d.function;
+                var args = d.args || {};
+                
+                if (fn === "update_hypothesis") {
+                    agentState.hypothesis = args;
+                } else if (fn === "update_todo_list") {
+                    agentState.todo = args.tasks;
+                } else if (fn === "update_rubric") {
+                    agentState.rubric = args.items;
+                } else if (fn === "register_system") {
+                    // Check duplicate
+                    var exists = agentState.systems.some(function(s) { 
+                        return s.system_name === args.system_name; 
+                    });
+                    if (!exists) {
+                        agentState.systems.push(args);
+                    }
+                }
+            }
+        });
+    }
+
+    function renderAgentState() {
+        // Hypothesis
+        if (agentState.hypothesis) {
+            var h = agentState.hypothesis;
+            var html = "<strong>Hypothesis:</strong> " + (h.hypothesis || "") + "<br><br>";
+            if (h.evidence && h.evidence.length) {
+                html += "<strong>Evidence:</strong><ul>" + 
+                    h.evidence.map(function(e){ return "<li>" + e + "</li>"; }).join("") + 
+                    "</ul>";
+            }
+            boardHypothesis.innerHTML = html;
+            boardHypothesis.classList.remove("empty");
+        } else {
+            boardHypothesis.textContent = "No hypothesis yet.";
+            boardHypothesis.classList.add("empty");
+        }
+
+        // To-Do
+        if (agentState.todo && agentState.todo.length) {
+            var html = agentState.todo.map(function(t) {
+                return `<div class="todo-item">
+                    <div class="status-icon status-${t.status}"></div>
+                    <div>${t.task}</div>
+                </div>`;
+            }).join("");
+            boardTodo.innerHTML = html;
+            boardTodo.classList.remove("empty");
+        } else {
+            boardTodo.textContent = "No tasks yet.";
+            boardTodo.classList.add("empty");
+        }
+
+        // Rubric
+        if (agentState.rubric && agentState.rubric.length) {
+            var html = agentState.rubric.map(function(r) {
+                return `<div class="rubric-item">
+                    <div class="status-icon status-${r.status}"></div>
+                    <div>
+                        <div>${r.criteria}</div>
+                        <div class="status-${r.status}" style="font-size:0.7em; text-transform:uppercase;">${r.status}</div>
+                    </div>
+                </div>`;
+            }).join("");
+            boardRubric.innerHTML = html;
+            boardRubric.classList.remove("empty");
+        } else {
+            boardRubric.textContent = "No rubric set.";
+            boardRubric.classList.add("empty");
+        }
+
+        // Systems
+        if (agentState.systems && agentState.systems.length) {
+            var html = agentState.systems.map(function(s) {
+                return `<div>
+                    <div class="system-tag">${s.system_name}</div>
+                    <div class="system-desc">${s.description}</div>
+                </div>`;
+            }).join("<hr style='border:0; border-top:1px solid #333; margin:8px 0;'>");
+            boardSystems.innerHTML = html;
+            boardSystems.classList.remove("empty");
+        } else {
+            boardSystems.textContent = "No systems registered.";
+            boardSystems.classList.add("empty");
+        }
     }
 
     // =========================================================================

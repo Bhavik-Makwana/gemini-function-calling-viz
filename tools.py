@@ -97,6 +97,26 @@ def search_database(query: str, table: str = "products", limit: int = 5) -> dict
     }
 
 
+def update_rubric(items: list[dict]) -> dict:
+    """Updates the evaluation rubric."""
+    return {"status": "success", "rubric": items}
+
+
+def update_todo_list(tasks: list[dict]) -> dict:
+    """Updates the agent's to-do list."""
+    return {"status": "success", "tasks": tasks}
+
+
+def update_hypothesis(hypothesis: str, evidence: list[str]) -> dict:
+    """Updates the current hypothesis on the blackboard."""
+    return {"status": "success", "hypothesis": hypothesis, "evidence": evidence}
+
+
+def register_system(system_name: str, description: str) -> dict:
+    """Registers a new system graph that the agent is interacting with."""
+    return {"status": "success", "system": system_name, "description": description}
+
+
 # --- Gemini Tool Declarations ---
 
 TOOL_DECLARATIONS = [
@@ -166,10 +186,95 @@ TOOL_DECLARATIONS = [
             "required": ["query"],
         },
     },
+    {
+        "name": "update_rubric",
+        "description": "Updates the evaluation rubric with a list of criteria and their status.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "criteria": {"type": "string"},
+                            "status": {"type": "string", "enum": ["pending", "pass", "fail"]},
+                        },
+                        "required": ["criteria", "status"]
+                    },
+                    "description": "List of rubric items.",
+                },
+            },
+            "required": ["items"],
+        },
+    },
+    {
+        "name": "update_todo_list",
+        "description": "Updates the agent's internal to-do list of tasks.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "tasks": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "task": {"type": "string"},
+                            "status": {"type": "string", "enum": ["todo", "in_progress", "done"]},
+                        },
+                        "required": ["task", "status"]
+                    },
+                    "description": "List of tasks.",
+                },
+            },
+            "required": ["tasks"],
+        },
+    },
+    {
+        "name": "update_hypothesis",
+        "description": "Updates the hypothesis blackboard.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "hypothesis": {
+                    "type": "string",
+                    "description": "The current working hypothesis.",
+                },
+                "evidence": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "List of evidence points supporting or refuting the hypothesis.",
+                },
+            },
+            "required": ["hypothesis", "evidence"],
+        },
+    },
+    {
+        "name": "register_system",
+        "description": "Registers a new external system or graph context that the agent is interacting with.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "system_name": {
+                    "type": "string",
+                    "description": "Name of the system (e.g., 'AuthDB', 'PaymentGateway').",
+                },
+                "description": {
+                    "type": "string",
+                    "description": "Description of what this system does.",
+                },
+            },
+            "required": ["system_name", "description"],
+        },
+    },
 ]
 
 AVAILABLE_FUNCTIONS = {
     "get_weather": get_weather,
     "create_bar_chart": create_bar_chart,
     "search_database": search_database,
+    "update_rubric": update_rubric,
+    "update_todo_list": update_todo_list,
+    "update_hypothesis": update_hypothesis,
+    "register_system": register_system,
 }

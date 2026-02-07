@@ -568,3 +568,99 @@ header h1 {
 
 /* Utility */
 .hidden { display: none !important; }
+
+/* ---- Panel Tabs ---- */
+.panel-tabs {
+    display: flex;
+    border-bottom: 1px solid #1e2130;
+    background: #1a1d27;
+}
+
+.panel-tab {
+    flex: 1;
+    padding: 12px 0;
+    background: transparent;
+    border: none;
+    color: #888;
+    font-size: 0.85rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s;
+    border-bottom: 2px solid transparent;
+}
+
+.panel-tab:hover { color: #ccc; background: #1e2235; }
+.panel-tab.active { color: #4285f4; border-bottom-color: #4285f4; background: #1e2235; }
+
+.panel-content {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+}
+
+#tab-details { padding: 0; }
+#tab-board { padding: 14px; gap: 16px; }
+
+/* ---- Board Sections ---- */
+.board-section h5 {
+    color: #666;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 8px;
+    font-weight: 600;
+}
+
+.board-card {
+    background: #1a1d27;
+    border: 1px solid #2a2d3a;
+    border-radius: 8px;
+    padding: 10px;
+    font-size: 0.85rem;
+    color: #ccc;
+}
+
+.board-card.empty {
+    color: #555;
+    font-style: italic;
+    padding: 16px;
+    text-align: center;
+    border-style: dashed;
+}
+
+/* Specific Items */
+.todo-item, .rubric-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 4px 0;
+    border-bottom: 1px solid #222;
+}
+.todo-item:last-child, .rubric-item:last-child { border-bottom: none; }
+
+.status-icon {
+    margin-top: 3px;
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    border: 1px solid #444;
+}
+.status-done { background: #34a853; border-color: #34a853; }
+.status-todo { border-color: #666; }
+.status-in_progress { background: #fbbc05; border-color: #fbbc05; }
+
+.status-pass { color: #34a853; font-weight: bold; }
+.status-fail { color: #ea4335; font-weight: bold; }
+.status-pending { color: #777; }
+
+.system-tag {
+    display: inline-block;
+    background: #2a4a8a;
+    color: #d4e2ff;
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-size: 0.8rem;
+    margin-bottom: 4px;
+}
+.system-desc { font-size: 0.75rem; color: #888; margin-top: 2px; }

@@ -51,17 +51,40 @@
 
         <!-- Right: detail panel -->
         <aside id="detail-panel">
-            <div class="detail-panel-header">
-                <h4>Step Details</h4>
+            <div class="panel-tabs">
+                <button class="panel-tab active" data-tab="details">Step Details</button>
+                <button class="panel-tab" data-tab="board">Agent Board</button>
             </div>
-            <div id="detail-empty">Click a step in the diagram to inspect it</div>
-            <div id="detail-content" class="hidden">
-                <div id="detail-step-header">
-                    <span id="detail-badge"></span>
-                    <span id="detail-title"></span>
+
+            <div id="tab-details" class="panel-content">
+                <div id="detail-empty">Click a step in the diagram to inspect it</div>
+                <div id="detail-content" class="hidden">
+                    <div id="detail-step-header">
+                        <span id="detail-badge"></span>
+                        <span id="detail-title"></span>
+                    </div>
+                    <div id="detail-meta"></div>
+                    <pre id="detail-json"></pre>
                 </div>
-                <div id="detail-meta"></div>
-                <pre id="detail-json"></pre>
+            </div>
+
+            <div id="tab-board" class="panel-content hidden">
+                <div class="board-section">
+                    <h5>Hypothesis Blackboard</h5>
+                    <div id="board-hypothesis-content" class="board-card empty">No hypothesis yet.</div>
+                </div>
+                <div class="board-section">
+                    <h5>To-Do List</h5>
+                    <div id="board-todo-content" class="board-card empty">No tasks yet.</div>
+                </div>
+                <div class="board-section">
+                    <h5>Rubric</h5>
+                    <div id="board-rubric-content" class="board-card empty">No rubric set.</div>
+                </div>
+                <div class="board-section">
+                    <h5>Registered Systems</h5>
+                    <div id="board-systems-content" class="board-card empty">No systems registered.</div>
+                </div>
             </div>
         </aside>
     </div>

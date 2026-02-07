@@ -7,8 +7,22 @@ from tools import AVAILABLE_FUNCTIONS, TOOL_DECLARATIONS
 
 client = genai.Client()
 tools_config = types.Tool(function_declarations=TOOL_DECLARATIONS)
+
+SYSTEM_INSTRUCTION = """You are an intelligent SRE Assistant.
+Your goal is to help users diagnose issues, visualize workflows, and solve problems.
+
+You have access to a specific set of tools to manage your internal state and visualization:
+- `update_todo_list`: Keep track of your plan.
+- `update_hypothesis`: Log your current theories about the problem.
+- `update_rubric`: Track the criteria for success.
+- `register_system`: When you identify a new component or system, register it.
+
+Use these tools proactively. For example, when you start, initialize your To-Do list. When you gather evidence, update your hypothesis.
+"""
+
 config = types.GenerateContentConfig(
     tools=[tools_config],
+    system_instruction=SYSTEM_INSTRUCTION,
     thinking_config=types.ThinkingConfig(
         include_thoughts=True,
         thinking_level='medium',
