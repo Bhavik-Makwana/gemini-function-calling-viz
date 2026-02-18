@@ -431,13 +431,23 @@ header h1 {
 /* Diagram containers */
 #diagram-container, #dag-container {
     display: flex;
-    justify-content: center;
+    justify-content: flex-start; /* Changed from center to allow scrolling */
+    min-width: 100%;
 }
 
 #sequence-diagram, #dag-diagram {
     background: #0f1117;
     border-radius: 10px;
     border: 1px solid #1a1d27;
+}
+
+#dag-diagram {
+    cursor: grab;
+    pointer-events: all;
+}
+
+#dag-diagram:active {
+    cursor: grabbing;
 }
 
 /* Swimlane headers */
@@ -478,6 +488,21 @@ header h1 {
 
 .dag-node .node-label { font-size: 11px; font-weight: 600; fill: #e0e0e0; pointer-events: none; }
 .dag-node .node-sublabel { font-size: 9px; fill: #999; pointer-events: none; }
+
+/* Subagent specific styling */
+.dag-node.type-delegation rect {
+    stroke-dasharray: 4, 2;
+}
+
+@keyframes pulse-border {
+    0% { stroke-opacity: 0.6; }
+    50% { stroke-opacity: 1; stroke-width: 3px; }
+    100% { stroke-opacity: 0.6; }
+}
+
+.dag-node.type-delegation:hover rect {
+    animation: pulse-border 1.5s infinite;
+}
 .dag-edge { fill: none; stroke-width: 2; opacity: 0.6; }
 .dag-edge-packet { filter: drop-shadow(0 0 4px currentColor); }
 
@@ -497,6 +522,19 @@ header h1 {
 .step-group.selected .step-arrow {
     stroke-width: 4px;
 }
+
+/* Tree node styles */
+.tree-node { cursor: pointer; }
+.tree-node circle { stroke: #1a1d27; stroke-width: 2px; transition: all 0.2s; }
+.tree-node:hover circle { r: 8; stroke: #fff; }
+.tree-node.selected circle { 
+    r: 9; 
+    stroke: #fff; 
+    filter: drop-shadow(0 0 8px currentColor); 
+}
+.tree-node text { font-family: sans-serif; font-size: 11px; fill: #ccc; pointer-events: none; }
+.tree-node:hover text { fill: #fff; font-weight: bold; }
+.tree-node.selected text { fill: #fff; font-weight: bold; font-size: 12px; }
 
 /* ---- Detail panel (third column) ---- */
 #detail-panel {
@@ -522,6 +560,13 @@ header h1 {
     color: #666;
     text-transform: uppercase;
     letter-spacing: 0.5px;
+}
+
+#detail-content-wrapper {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
 }
 
 #detail-empty {

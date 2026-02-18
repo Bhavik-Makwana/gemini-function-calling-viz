@@ -13,22 +13,42 @@
     ];
 
     var TYPE_COLORS = {
-        user_message:   "#4285f4",
-        api_call:       "#34a853",
-        model_response: "#fbbc05",
-        function_call:  "#ea4335", // Default tool color
-        meta_call:      "#9c27b0", // Meta tool color
-        tool_result:    "#607d8b",
-        final_response: "#00bcd4",
-        error:          "#f44336",
-        thought:        "#ab47bc",
+        user_message:   "#4285f4", // Blue
+        api_call:       "#34a853", // Green
+        model_response: "#fbbc05", // Yellow
+        function_call:  "#ea4335", // Red (World)
+        meta_call:      "#9c27b0", // Purple (Control)
+        delegation:     "#00e676", // Bright Green (Subagent)
+        tool_result:    "#607d8b", // Grey-Blue
+        final_response: "#00bcd4", // Cyan
+        error:          "#f44336", // Bright Red
+        thought:        "#ff80ab", // Pink
+        chart_call:     "#ff5722", // Deep Orange
+        search_call:    "#3f51b5", // Indigo
+        cluster:        "#666666",
+        root:           "#ffffff"
     };
+
+    var SUBAGENT_TOOLS = new Set([
+        "delegate_investigation",
+        "complete_investigation"
+    ]);
+
+    var SEARCH_TOOLS = new Set([
+        "search_database",
+        "get_weather"
+    ]);
+
+    var CHART_TOOLS = new Set([
+        "create_bar_chart"
+    ]);
 
     var META_TOOLS = new Set([
         "update_hypothesis",
         "update_todo_list",
         "update_rubric",
-        "register_system"
+        "register_system",
+        "generate_report",
     ]);
 
     // =========================================================================
@@ -52,6 +72,15 @@
     var newStepIds = new Set();
     var expandedClusters = new Set();
 
+    // Tree state
+    var treeZoom = d3.zoom().on("zoom", function(e) {
+        d3.select("#tree-diagram g").attr("transform", e.transform);
+    });
+
+    var dagZoom = d3.zoom().on("zoom", function(e) {
+        d3.select("#dag-diagram-inner").attr("transform", e.transform);
+    });
+
     // =========================================================================
     //  DOM
     // =========================================================================
@@ -62,6 +91,7 @@
     var emptyState    = document.getElementById("empty-state");
     var seqContainer  = document.getElementById("diagram-container");
     var dagContainer  = document.getElementById("dag-container");
+    var treeContainer = document.getElementById("tree-container");
     var stickyHypothesisText = document.getElementById("sticky-hypothesis-text");
     
     // Panel elements
@@ -72,7 +102,7 @@
     var detailMeta    = document.getElementById("detail-meta");
     var detailJson    = document.getElementById("detail-json");
     
-    var tabDetails    = document.getElementById("tab-details");
+    var tabChat       = document.getElementById("tab-chat");
     var tabBoard      = document.getElementById("tab-board");
     var boardHypothesis = document.getElementById("board-hypothesis-content");
     var boardTodo       = document.getElementById("board-todo-content");
@@ -102,21 +132,19 @@
         });
     });
 
-    // Tab switching
+    // Tab switching (Left Panel)
     document.querySelectorAll(".panel-tab").forEach(function (btn) {
         btn.addEventListener("click", function () {
             document.querySelectorAll(".panel-tab").forEach(function (b) { b.classList.remove("active"); });
             btn.classList.add("active");
             
-            if (btn.dataset.tab === "details") {
-                tabDetails.classList.remove("hidden");
+            if (btn.dataset.tab === "chat") {
+                tabChat.classList.remove("hidden");
                 tabBoard.classList.add("hidden");
             } else {
-                tabDetails.classList.add("hidden");
+                tabChat.classList.add("hidden");
                 tabBoard.classList.remove("hidden");
-                // When switching to board, render state of currently selected step (if any),
-                // or the latest state if none selected.
-                var selectedStepId = detailBadge.textContent;
+                
                 var step = allSteps.find(function(s) { return s.step_number == selectedStepId; });
                 renderAgentState(step ? step.stateSnapshot : getLastState());
             }
@@ -145,7 +173,13 @@
         chatSuggest.style.display = "";
         emptyState.style.display = "";
         d3.select("#sequence-diagram").selectAll("*").remove();
+        
         d3.select("#dag-diagram").selectAll("*").remove();
+        d3.select("#dag-diagram").call(dagZoom.transform, d3.zoomIdentity);
+        
+        d3.select("#tree-diagram").selectAll("*").remove();
+        d3.select("#tree-diagram").call(treeZoom.transform, d3.zoomIdentity);
+
         detailContent.classList.add("hidden");
         detailEmpty.style.display = "";
         stickyHypothesisText.textContent = "Waiting for data...";
@@ -172,8 +206,11 @@
     function switchView() {
         if (allSteps.length === 0) return;
 
+        seqContainer.classList.add("hidden");
+        dagContainer.classList.add("hidden");
+        treeContainer.classList.add("hidden");
+
         if (currentView === "sequence") {
-            dagContainer.classList.add("hidden");
             seqContainer.classList.remove("hidden");
             if (seqDrawnCount < allSteps.length) {
                 seqEnsureScaffolding();
@@ -184,10 +221,12 @@
                 });
                 seqDrawnCount = allSteps.length;
             }
-        } else {
-            seqContainer.classList.add("hidden");
+        } else if (currentView === "dag") {
             dagContainer.classList.remove("hidden");
             renderDAG(allSteps, new Set());
+        } else if (currentView === "tree") {
+            treeContainer.classList.remove("hidden");
+            renderTree(allSteps);
         }
     }
 
@@ -269,11 +308,23 @@
         // Assign visual lanes based on tool type
         if (step.type === "function_call" || step.type === "tool_result") {
             var fnName = step.data.function || "";
-            if (META_TOOLS.has(fnName)) {
+            if (SUBAGENT_TOOLS.has(fnName)) {
+                if (step.type === "function_call") step.to = "control"; 
+                if (step.type === "tool_result")   step.from = "control";
+                step.visualType = "delegation";
+            } else if (META_TOOLS.has(fnName)) {
                 // Meta tools go to Control Plane
                 if (step.type === "function_call") step.to = "control"; 
                 if (step.type === "tool_result")   step.from = "control";
                 step.visualType = "meta_call"; 
+            } else if (SEARCH_TOOLS.has(fnName)) {
+                if (step.type === "function_call") step.to = "world";
+                if (step.type === "tool_result")   step.from = "world";
+                step.visualType = "search_call";
+            } else if (CHART_TOOLS.has(fnName)) {
+                if (step.type === "function_call") step.to = "world";
+                if (step.type === "tool_result")   step.from = "world";
+                step.visualType = "chart_call";
             } else {
                 // World tools go to World
                 if (step.type === "function_call") step.to = "world";
@@ -394,8 +445,10 @@
     function appendNewSteps(incomingSteps) {
         if (currentView === "sequence") {
             seqAppend(incomingSteps);
-        } else {
+        } else if (currentView === "dag") {
             renderDAG(allSteps, newStepIds);
+        } else if (currentView === "tree") {
+            renderTree(allSteps);
         }
     }
 
@@ -565,7 +618,13 @@
         steps.forEach(function (step) {
             switch (step.type) {
                 case "model_response": addModelResponseCard(step); break;
-                case "function_call":  addToolCallCard(step); break;
+                case "function_call":
+                    if (step.data.function === "generate_report") {
+                        addReportCard(step);
+                    } else {
+                        addToolCallCard(step);
+                    }
+                    break;
                 case "tool_result":    addToolResultCard(step); break;
                 case "final_response":
                     if (step.from === "backend" && step.to === "user")
@@ -578,19 +637,54 @@
         });
     }
 
+    function addReportCard(step) {
+        var d = step.data || {};
+        var args = d.args || {};
+        var card = document.createElement("div");
+        card.className = "chat-tool-card";
+        card.style.borderColor = "#00bcd4";
+        card.style.background = "#00bcd411";
+
+        var header = document.createElement("div");
+        header.className = "tool-card-header";
+        header.innerHTML = `
+            <div class="tool-icon" style="background:#00bcd4; color:white;">★</div>
+            <div class="tool-card-name" style="color:#00bcd4;">FINAL REPORT</div>
+        `;
+        card.appendChild(header);
+
+        var body = document.createElement("div");
+        body.className = "tool-card-body";
+        body.style.color = "#ccc";
+        body.style.fontFamily = "sans-serif";
+        
+        var html = `
+            <div style="font-size:1.1em; font-weight:bold; margin-bottom:8px;">${args.summary || "Summary"}</div>
+            <div style="margin-bottom:8px;"><strong>Diagnosis:</strong> ${args.diagnosis || "N/A"}</div>
+            <div><strong>Actions:</strong>
+                <ul style="margin:4px 0 0 20px; padding:0;">
+                    ${(args.actions || []).map(a => `<li>${a}</li>`).join("")}
+                </ul>
+            </div>
+        `;
+        body.innerHTML = html;
+        card.appendChild(body);
+
+        header.addEventListener("click", function () { showDetail(step); });
+        chatMessages.appendChild(card);
+        scrollChat();
+    }
+
     // =========================================================================
     //  Detail panel
     // =========================================================================
     function showDetail(step) {
         selectedStepId = step.step_number;
 
-        // Visual feedback in diagrams
-        d3.selectAll(".step-group").classed("selected", function() { 
-            return d3.select(this).attr("data-step") == selectedStepId; 
-        });
-        d3.selectAll(".dag-node").classed("selected", function() { 
-            return d3.select(this).attr("data-step") == selectedStepId; 
-        });
+        // Visual feedback
+        d3.selectAll(".step-group").classed("selected", function() { return d3.select(this).attr("data-step") == selectedStepId; });
+        d3.selectAll(".dag-node").classed("selected", function() { return d3.select(this).attr("data-step") == selectedStepId; });
+        d3.selectAll(".tree-node").classed("selected", function() { return d3.select(this).attr("data-step") == selectedStepId; });
 
         // Use visual type for color
         var color = TYPE_COLORS[step.visualType] || TYPE_COLORS[step.type] || "#4285f4";
@@ -654,10 +748,6 @@
         if (step.stateSnapshot) {
             renderAgentState(step.stateSnapshot);
         }
-        
-        // Switch to details tab automatically if in board view?
-        // Maybe optional. User might want to click through steps and see board update.
-        // Let's keep the user on their current tab.
     }
 
     function truncate(str, max) {
@@ -682,7 +772,7 @@
         var svgW = SEQ.MARGIN.left + (LANES.length - 1) * SEQ.LANE_SPACING + SEQ.MARGIN.right;
         svg.attr("width", svgW);
 
-        // Defs (arrowhead markers)
+        // Defs
         var defs = svg.append("defs").attr("class", "seq-defs");
         Object.entries(TYPE_COLORS).forEach(function (entry) {
             defs.append("marker").attr("id", "seq-arrow-" + entry[0])
@@ -715,9 +805,7 @@
                 .attr("stroke", l.color);
         });
 
-        // Group for step elements
         svg.append("g").attr("class", "seq-steps");
-
         seqInitialized = true;
     }
 
@@ -745,8 +833,6 @@
         });
 
         seqDrawnCount = allSteps.length;
-
-        // Scroll to bottom after animation finishes
         var vizScroll = document.getElementById("viz-scroll");
         setTimeout(function () { vizScroll.scrollTop = vizScroll.scrollHeight; },
             incomingSteps.length * 80 + 400);
@@ -758,7 +844,6 @@
 
         var y = SEQ.MARGIN.top + SEQ.STEP_START_Y + index * SEQ.STEP_SPACING;
         
-        // Use dynamically assigned 'from'/'to' which might be Control Plane or World
         var fromX = seqLaneX[step.from], toX = seqLaneX[step.to];
         var color = TYPE_COLORS[step.visualType] || TYPE_COLORS[step.type] || "#888";
         
@@ -787,7 +872,7 @@
             var p = "M " + fromX + " " + (y - 4) + " C " + (fromX + 45) + " " + (y - 18) +
                     ", " + (fromX + 45) + " " + (y + 18) + ", " + fromX + " " + (y + 4);
             var arrowPath = g.append("path").attr("class", "step-arrow").attr("d", p)
-                .attr("stroke", color).attr("marker-end", "url(#seq-arrow-" + step.visualType + ")"); // visualType
+                .attr("stroke", color).attr("marker-end", "url(#seq-arrow-" + step.visualType + ")"); 
             if (animate) {
                 var len = arrowPath.node().getTotalLength();
                 arrowPath.attr("stroke-dasharray", len).attr("stroke-dashoffset", len)
@@ -797,7 +882,7 @@
             var arrow = g.append("line").attr("class", "step-arrow")
                 .attr("x1", fromX).attr("y1", y)
                 .attr("x2", animate ? fromX : toX).attr("y2", y)
-                .attr("stroke", color).attr("marker-end", "url(#seq-arrow-" + step.visualType + ")"); // visualType
+                .attr("stroke", color).attr("marker-end", "url(#seq-arrow-" + step.visualType + ")"); 
 
             if (animate) {
                 arrow.transition().duration(SEQ.ARROW_DUR).attr("x2", toX).on("end", function () {
@@ -813,7 +898,6 @@
             }
         }
 
-        // Label
         var mx = self ? fromX + 50 : (fromX + toX) / 2;
         var labelEl = g.append("text").attr("class", "step-label").attr("x", mx).attr("y", y - 9)
             .attr("text-anchor", "middle").attr("fill", color).text(truncate(step.label, 26));
@@ -821,7 +905,6 @@
             labelEl.style("opacity", 0).transition().delay(SEQ.ARROW_DUR / 2).duration(150).style("opacity", 1);
         }
 
-        // Timestamp
         var tsEl = g.append("text").attr("class", "step-label")
             .attr("x", Math.max(fromX, toX) + 24).attr("y", y + 4)
             .attr("font-size", "8px").attr("fill", "#444").text(step.timestamp_ms + "ms");
@@ -841,92 +924,179 @@
     };
 
     function buildDAGGraph(steps) {
-        // Clustering logic: Group consecutive 'World' events
-        var clusteredNodes = [];
-        var i = 0;
+        var nodes = [];
+        var edges = [];
+        var byId = {};
+
+        // 1. Create Nodes (no clustering for detailed view)
+        steps.forEach(function (s) {
+            var n = {
+                id: s.step_number,
+                step: s,
+                label: s.label,
+                type: s.type,
+                visualType: s.visualType || s.type,
+                layer: 0, col: 0, x: 0, y: 0
+            };
+            nodes.push(n);
+            byId[n.id] = n;
+        });
+
+        // 2. Build Edges (Smart Fan-Out/Fan-In)
+        var lastNodeIds = []; // Steps that should connect to the NEXT step
         
-        while (i < steps.length) {
-            var s = steps[i];
+        for (var i = 0; i < steps.length; i++) {
+            var curr = steps[i];
             
-            // Check if this is a candidate for clustering (World interaction)
-            // We cluster function_call + tool_result pairs, or sequences of them
-            var isWorld = (s.visualType === "function_call" || s.visualType === "tool_result");
+            // Default parent(s): whatever was left from previous steps
+            var parents = lastNodeIds;
             
-            if (isWorld) {
-                // Look ahead for more World interactions
-                var cluster = [s];
-                var j = i + 1;
-                while (j < steps.length) {
-                    var next = steps[j];
-                    if (next.visualType === "function_call" || next.visualType === "tool_result") {
-                        cluster.push(next);
-                        j++;
-                    } else {
+            // Logic for Model Response -> Function Calls (Fan-Out)
+            if (curr.type === "function_call") {
+                // Parent is the most recent model_response (or just the previous step if linear)
+                // In Gemini Runner: MR -> FC1, MR -> FC2...
+                // The `lastNodeIds` from the MR step should have been preserved?
+                // Let's look back.
+                
+                // If the previous step was Model Response, it sets itself as a parent.
+                // If the previous step was another FC (sibling), we want the SAME parent as that FC.
+                // But the runner output is linear: MR -> FC1 -> FC2? No, MR -> FC1 -> TR1 -> FC2 -> TR2? 
+                // Actually the runner usually outputs: MR -> FC1 -> TR1, then MR -> FC2 -> TR2 (multi-turn)?
+                // OR MR -> [FC1, FC2] -> [TR1, TR2]?
+                
+                // Check the actual runner logic in gemini_runner.py:
+                // It loops `for fc_part in function_calls`: add(FC), run(FC), add(TR).
+                // So trace is: MR -> FC1 -> TR1 -> FC2 -> TR2.
+                // This IS linear in the trace.
+                // To visualize as branching, we need to detect they came from the SAME MR.
+                
+                // Scan backwards for the MR that triggered this.
+                var mrIndex = -1;
+                for (var k = i - 1; k >= 0; k--) {
+                    if (steps[k].type === "model_response") {
+                        mrIndex = k;
                         break;
                     }
+                    // If we hit another FC/TR pair, keep going back.
+                    // If we hit User/API, stop.
+                    if (steps[k].type === "api_call" || steps[k].type === "user_message") break;
                 }
                 
-                // If we found a cluster of size >= 2 (or whatever threshold), create a cluster node
-                // BUT only if it is NOT expanded
-                var clusterId = "cluster_" + cluster[0].step_number;
-                
-                if (cluster.length > 1 && !expandedClusters.has(clusterId)) {
-                    clusteredNodes.push({
-                        id: clusterId,
-                        type: "cluster",
-                        label: "System Activity",
-                        count: cluster.length,
-                        subSteps: cluster,
-                        step: cluster[0], // Representative
-                        visualType: "cluster",
-                        layer: 0, col: 0, x: 0, y: 0
-                    });
-                    i = j; // Skip consumed steps
-                    continue;
+                if (mrIndex !== -1) {
+                    parents = [steps[mrIndex].step_number];
                 }
             }
             
-            // Default: emit single node
-            clusteredNodes.push({ 
-                id: s.step_number, 
-                step: s, 
-                label: s.label, 
-                type: s.type,
-                visualType: s.visualType,
-                layer: 0, col: 0, x: 0, y: 0 
+            // Logic for Tool Result -> Fan-In
+            // A tool result usually connects to the next API call or Final Response.
+            // It shouldn't necessarily connect to the next sibling FC.
+            
+            // Create Edges
+            if (parents.length === 0 && i > 0) {
+                 // Fallback for linear if no logic matched
+                 // (e.g. User -> API)
+                 parents = [steps[i-1].step_number];
+            }
+            
+            parents.forEach(function(pid) {
+                if (byId[pid]) {
+                    // Check if edge already exists
+                    var exists = edges.some(function(e){ return e.source === pid && e.target === curr.step_number; });
+                    if (!exists) edges.push({ source: pid, target: curr.step_number });
+                }
             });
-            i++;
+
+            // Update `lastNodeIds` for the NEXT step to consume
+            if (curr.type === "model_response") {
+                // MR is a parent for potentially multiple FCs
+                lastNodeIds = [curr.step_number];
+            } else if (curr.type === "function_call") {
+                // FC leads to TR (usually next). 
+                // FC is NOT a parent for the next FC (siblings).
+                lastNodeIds = [curr.step_number];
+            } else if (curr.type === "tool_result") {
+                // TR is a terminal leaf of the action.
+                // It should connect to the next "sink" (API Call or Final Response).
+                // It should NOT connect to the next sibling FC.
+                
+                // We add this TR to a "pending merge" list? 
+                // Or just keep it in lastNodeIds, BUT we need to accumulate them if there are multiple siblings.
+                
+                // Strategy: Accumulate TRs in `lastNodeIds` ONLY if we are in a block of actions.
+                // How to detect?
+                // If previous `lastNodeIds` contained other TRs from the same MR block, keep them!
+                
+                // Check if the previous step was also a TR or related.
+                // Ideally, we look at the graph structure.
+                // Simplification: 
+                // If I am a TR, I am a candidate parent for the next big step.
+                // If there are previous TRs from the same batch, they are ALSO parents.
+                
+                // Let's peek at `lastNodeIds`. If they are TRs, append?
+                var newLast = [curr.step_number];
+                lastNodeIds.forEach(function(id) {
+                    var node = byId[id];
+                    if (node && node.type === "tool_result") {
+                        // Check if from same batch? (heuristic: close in time or same MR parent)
+                        newLast.push(id);
+                    }
+                });
+                lastNodeIds = newLast;
+            } else {
+                // User, API, Final, Error
+                lastNodeIds = [curr.step_number];
+            }
         }
 
-        var nodes = clusteredNodes;
+        // Layout: Assign Layers
+        // Simple topological sort / rank assignment
+        // Reset layers
+        nodes.forEach(function(n) { n.layer = -1; });
         
-        // Build edges based on the new node set
-        var edges = [];
-        for (var k = 0; k < nodes.length - 1; k++) {
-            // Simplified edge logic for clusters: connect sequentially
-            edges.push({ source: nodes[k].id, target: nodes[k+1].id });
-        }
-
-        // Re-calculate layers (simple topo sort approximation or just sequential for clusters)
-        nodes.forEach(function(n, idx) { 
-            n.layer = idx; 
-            n.col = 0; 
+        // Compute layers (Longest Path)
+        // 1. Roots (nodes with no incoming edges)
+        var incoming = {};
+        edges.forEach(function(e) { 
+            if (!incoming[e.target]) incoming[e.target] = [];
+            incoming[e.target].push(e.source);
         });
+        
+        // Simple BFS/DFS to set layers
+        // We know steps are roughly chronological, so we can iterate
+        nodes.forEach(function(n) {
+            if (n.layer !== -1) return;
+            // Parents max layer + 1
+            var parents = incoming[n.id] || [];
+            var maxP = -1;
+            parents.forEach(function(p) {
+                if (byId[p].layer > maxP) maxP = byId[p].layer;
+            });
+            n.layer = maxP + 1;
+        });
+        
+        // Fix for "Parallel" nodes sharing the same layer
+        // If FC1 and FC2 both come from MR (layer L), they are both L+1.
+        // TR1 comes from FC1 (L+1), so TR1 is L+2.
+        // TR2 comes from FC2 (L+1), so TR2 is L+2.
+        // This naturally aligns them!
 
         var layers = {};
         nodes.forEach(function (n) {
             if (!layers[n.layer]) layers[n.layer] = [];
             layers[n.layer].push(n);
         });
-
-        var byId = {};
-        nodes.forEach(function(n) { byId[n.id] = n; });
+        
+        // Assign Cols (naive)
+        Object.values(layers).forEach(function(ln) {
+            ln.forEach(function(n, idx) { n.col = idx - (ln.length - 1)/2; });
+        });
 
         return { nodes: nodes, edges: edges, layers: layers, byId: byId };
     }
 
     function renderDAG(steps, animateIds) {
-        d3.select("#dag-diagram").selectAll("*").remove();
+        var svg = d3.select("#dag-diagram");
+        svg.selectAll("*").remove();
 
         var graph = buildDAGGraph(steps);
         var nodes = graph.nodes, edges = graph.edges, layers = graph.layers, byId = graph.byId;
@@ -939,7 +1109,15 @@
         var totalH = DAG.MARGIN.top + numLayers * (DAG.NODE_H + DAG.LAYER_GAP_Y) - DAG.LAYER_GAP_Y + DAG.MARGIN.bottom;
         var canvasW = Math.max(totalW, 360);
 
-        var svg = d3.select("#dag-diagram").attr("width", canvasW).attr("height", totalH);
+        svg.attr("width", canvasW).attr("height", totalH);
+        
+        // Setup zoom
+        svg.call(dagZoom);
+        var mainG = svg.append("g").attr("id", "dag-diagram-inner");
+        
+        // Apply current transform to keep zoom level consistent
+        var transform = d3.zoomTransform(svg.node());
+        mainG.attr("transform", transform);
 
         var defs = svg.append("defs");
         Object.entries(TYPE_COLORS).forEach(function (entry) {
@@ -952,14 +1130,11 @@
             .attr("viewBox", "0 0 10 10").attr("refX", 10).attr("refY", 5)
             .attr("markerWidth", 7).attr("markerHeight", 7).attr("orient", "auto")
             .append("path").attr("d", "M 0 1 L 10 5 L 0 9 z").attr("fill", "#666");
-        
-        // Cluster marker
         defs.append("marker").attr("id", "dag-arrow-cluster")
             .attr("viewBox", "0 0 10 10").attr("refX", 10).attr("refY", 5)
             .attr("markerWidth", 7).attr("markerHeight", 7).attr("orient", "auto")
             .append("path").attr("d", "M 0 1 L 10 5 L 0 9 z").attr("fill", "#666");
 
-        // Positions
         nodes.forEach(function (n) {
             var ln = layers[n.layer];
             var layerW = ln.length * (DAG.NODE_W + DAG.SIBLING_GAP_X) - DAG.SIBLING_GAP_X;
@@ -968,8 +1143,7 @@
             n.y = DAG.MARGIN.top + n.layer * (DAG.NODE_H + DAG.LAYER_GAP_Y);
         });
 
-        // Edges
-        var edgeGroup = svg.append("g");
+        var edgeGroup = mainG.append("g");
         var newEdgeIndex = 0;
         edges.forEach(function (e) {
             var src = byId[e.source], tgt = byId[e.target];
@@ -982,7 +1156,6 @@
             var visualType = src.step.visualType || src.step.type;
             var edgeColor = TYPE_COLORS[visualType] || "#555";
             if (visualType === "cluster") edgeColor = "#666";
-            
             var markerType = TYPE_COLORS[visualType] ? visualType : "generic";
             if (visualType === "cluster") markerType = "cluster";
 
@@ -991,9 +1164,7 @@
             var path = edgeGroup.append("path").attr("class", "dag-edge").attr("d", pathD)
                 .attr("stroke", edgeColor).attr("marker-end", "url(#dag-arrow-" + markerType + ")");
             
-            if (src.type === "cluster") {
-                path.attr("stroke-dasharray", "4,4");
-            }
+            if (src.type === "cluster") path.attr("stroke-dasharray", "4,4");
 
             if (isNew) {
                 var totalLen = path.node().getTotalLength();
@@ -1002,7 +1173,7 @@
                     .transition().delay(idx * 60 + 150).duration(300).attr("stroke-dashoffset", 0);
 
                 setTimeout(function () {
-                    svg.append("circle").attr("class", "dag-edge-packet")
+                    mainG.append("circle").attr("class", "dag-edge-packet")
                         .attr("r", 3).attr("fill", edgeColor).style("color", edgeColor)
                         .attr("cx", x1).attr("cy", y1)
                         .transition().duration(400)
@@ -1013,8 +1184,7 @@
             }
         });
 
-        // Nodes
-        var nodeGroup = svg.append("g");
+        var nodeGroup = mainG.append("g");
         var newNodeIndex = 0;
         nodes.forEach(function (n) {
             var visualType = n.step.visualType || n.step.type;
@@ -1023,19 +1193,15 @@
             var isCluster = (n.type === "cluster");
 
             var g = nodeGroup.append("g")
-                .attr("class", "dag-node type-" + visualType) // Add class for CSS styling
+                .attr("class", "dag-node type-" + visualType)
                 .classed("selected", n.id == selectedStepId)
                 .attr("data-step", n.id)
                 .attr("transform", "translate(" + n.x + "," + n.y + ")")
                 .on("click", function () { 
                     if (isCluster) {
-                        // Toggle expand
-                        if (expandedClusters.has(n.id)) {
-                            expandedClusters.delete(n.id);
-                        } else {
-                            expandedClusters.add(n.id);
-                        }
-                        renderDAG(allSteps, new Set()); // Re-render without animation
+                        if (expandedClusters.has(n.id)) expandedClusters.delete(n.id);
+                        else expandedClusters.add(n.id);
+                        renderDAG(allSteps, new Set());
                     } else {
                         showDetail(n.step); 
                     }
@@ -1057,34 +1223,162 @@
                     .attr("text-anchor", "middle").attr("dy", "0.35em")
                     .attr("fill", color).attr("font-size", "9px").attr("font-weight", "700")
                     .text(n.step.step_number);
+                
+                // Add subagent icon if it's a delegation type
+                if (visualType === "delegation") {
+                    g.append("text").attr("x", DAG.NODE_W - 12).attr("y", 12)
+                        .attr("text-anchor", "middle").attr("dy", "0.35em")
+                        .attr("font-size", "10px").text("🤖");
+                }
             } else {
-                // Folder icon or similar for cluster
                 g.append("text").attr("x", 16).attr("y", DAG.NODE_H / 2)
                     .attr("text-anchor", "middle").attr("dy", "0.35em")
                     .attr("fill", "#aaa").attr("font-size", "14px").text("📂");
             }
 
-            // Labels
             if (isCluster) {
-                g.append("text").attr("class", "node-label").attr("x", 32).attr("y", 20)
-                    .text(n.label);
-                g.append("text").attr("class", "node-sublabel").attr("x", 32).attr("y", 36)
-                    .text(n.count + " actions (Click to expand)");
+                g.append("text").attr("class", "node-label").attr("x", 32).attr("y", 20).text(n.label);
+                g.append("text").attr("class", "node-sublabel").attr("x", 32).attr("y", 36).text(n.count + " actions (Click to expand)");
             } else {
-                g.append("text").attr("class", "node-sublabel").attr("x", 32).attr("y", 15)
-                    .text(n.step.from + " \u2192 " + n.step.to);
-                g.append("text").attr("class", "node-label").attr("x", 32).attr("y", 31)
-                    .text(truncate(n.step.label, 18));
-                g.append("text").attr("class", "node-sublabel").attr("x", 32).attr("y", 44)
-                    .text(n.step.timestamp_ms + "ms");
+                g.append("text").attr("class", "node-sublabel").attr("x", 32).attr("y", 15).text(n.step.from + " \u2192 " + n.step.to);
+                g.append("text").attr("class", "node-label").attr("x", 32).attr("y", 31).text(truncate(n.step.label, 18));
+                g.append("text").attr("class", "node-sublabel").attr("x", 32).attr("y", 44).text(n.step.timestamp_ms + "ms");
             }
         });
 
         if (animateIds.size > 0) {
             var vizScroll = document.getElementById("viz-scroll");
-            setTimeout(function () { vizScroll.scrollTop = vizScroll.scrollHeight; },
-                newNodeIndex * 60 + 400);
+            setTimeout(function () { vizScroll.scrollTop = vizScroll.scrollHeight; }, newNodeIndex * 60 + 400);
         }
+    }
+
+    // =========================================================================
+    //  TREE VIEW
+    // =========================================================================
+    function buildTreeData(steps) {
+        var root = {
+            name: "Session",
+            type: "root",
+            children: [],
+            step: { label: "Session Start", type: "root", step_number: 0, visualType: "root", data: {} }
+        };
+
+        var stack = [root];
+
+        steps.forEach(function(step) {
+            var parent = stack[stack.length - 1];
+            
+            // Check for explicit delegation
+            var fnName = (step.type === "function_call") ? (step.data.function || "") : "";
+            var isDelegation = (fnName === "delegate_investigation");
+            var isCompletion = (fnName === "complete_investigation");
+
+            var node = {
+                name: step.label,
+                type: step.type,
+                step: step,
+                children: []
+            };
+
+            if (isCompletion) {
+                // Add to current parent, then pop
+                parent.children.push(node);
+                if (stack.length > 1) { // Don't pop root
+                    stack.pop();
+                }
+            } else if (isDelegation) {
+                // Add to current parent, then push as new parent
+                parent.children.push(node);
+                stack.push(node);
+            } else {
+                // Normal node
+                parent.children.push(node);
+            }
+        });
+
+        return root;
+    }
+
+    function renderTree(steps) {
+        var width = document.getElementById("diagram-container").clientWidth;
+        
+        var data = buildTreeData(steps);
+        var root = d3.hierarchy(data);
+
+        // Calculate layout
+        var dx = 30; // Vertical spacing (compact)
+        var dy = 160; // Horizontal spacing
+        
+        var tree = d3.tree().nodeSize([dx, dy]);
+        tree(root);
+
+        // Check extents
+        var x0 = Infinity, x1 = -Infinity;
+        var y0 = Infinity, y1 = -Infinity;
+        root.each(function(d) {
+            if (d.x > x1) x1 = d.x;
+            if (d.x < x0) x0 = d.x;
+            if (d.y > y1) y1 = d.y;
+            if (d.y < y0) y0 = d.y;
+        });
+
+        var svg = d3.select("#tree-diagram");
+        svg.selectAll("*").remove();
+
+        var height = x1 - x0 + dx * 2;
+        var fullWidth = y1 - y0 + dy * 2;
+
+        svg.attr("width", Math.max(width, fullWidth))
+           .attr("height", Math.max(800, height))
+           .attr("viewBox", [0, x0 - dx, Math.max(width, fullWidth), height]);
+        
+        var g = svg.append("g")
+            .attr("font-family", "sans-serif")
+            .attr("font-size", 12)
+            .attr("transform", "translate(" + dy + ",0)");
+
+        // Links
+        g.append("g")
+            .attr("fill", "none")
+            .attr("stroke", "#555")
+            .attr("stroke-opacity", 0.4)
+            .attr("stroke-width", 1.5)
+            .selectAll("path")
+            .data(root.links())
+            .join("path")
+            .attr("d", d3.linkHorizontal().x(function(d) { return d.y; }).y(function(d) { return d.x; }));
+
+        // Nodes
+        var node = g.append("g")
+            .attr("stroke-linejoin", "round")
+            .attr("stroke-width", 3)
+            .selectAll("g")
+            .data(root.descendants())
+            .join("g")
+            .attr("class", "tree-node")
+            .attr("data-step", function(d) { return d.data.step.step_number; })
+            .attr("transform", function(d) { return "translate(" + d.y + "," + d.x + ")"; })
+            .on("click", function(event, d) { showDetail(d.data.step); });
+
+        node.append("circle")
+            .attr("fill", function(d) { 
+                var step = d.data.step;
+                var color = TYPE_COLORS[step.visualType] || TYPE_COLORS[step.type] || "#999";
+                return color; 
+            })
+            .attr("r", 6);
+
+        node.append("text")
+            .attr("dy", "0.31em")
+            .attr("x", function(d) { return d.children ? -10 : 10; })
+            .attr("text-anchor", function(d) { return d.children ? "end" : "start"; })
+            .text(function(d) { return truncate(d.data.name, 25); })
+            .clone(true).lower()
+            .attr("stroke", "#1a1d27")
+            .attr("stroke-width", 3);
+            
+        // Setup zoom
+        svg.call(treeZoom);
     }
 
 })();

@@ -16,8 +16,11 @@ You have access to a specific set of tools to manage your internal state and vis
 - `update_hypothesis`: Log your current theories about the problem.
 - `update_rubric`: Track the criteria for success.
 - `register_system`: When you identify a new component or system, register it.
+- `delegate_investigation`: Use this to start a sub-investigation or logical branch when tackling a complex sub-problem. This helps visualize the structure of your investigation.
+- `complete_investigation`: Mark a sub-investigation as finished.
+- `generate_report`: When you have reached a conclusion, use this to produce a final report.
 
-Use these tools proactively. For example, when you start, initialize your To-Do list. When you gather evidence, update your hypothesis.
+Use these tools proactively. For example, when you start, initialize your To-Do list. When you gather evidence, update your hypothesis. Use branching to keep your investigation organized.
 """
 
 config = types.GenerateContentConfig(

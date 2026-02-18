@@ -117,6 +117,36 @@ def register_system(system_name: str, description: str) -> dict:
     return {"status": "success", "system": system_name, "description": description}
 
 
+def generate_report(summary: str, diagnosis: str, actions: list[str]) -> dict:
+    """Generates a final report with the diagnosis and actions taken."""
+    return {
+        "status": "success",
+        "summary": summary,
+        "diagnosis": diagnosis,
+        "actions": actions
+    }
+
+
+def delegate_investigation(topic: str, context: str) -> dict:
+    """Starts a new sub-investigation or logical branch for a specific topic."""
+    return {
+        "status": "success",
+        "message": f"Started investigation into '{topic}'",
+        "topic": topic,
+        "context": context
+    }
+
+
+def complete_investigation(topic: str, conclusion: str) -> dict:
+    """Completes a sub-investigation."""
+    return {
+        "status": "success",
+        "message": f"Completed investigation into '{topic}'",
+        "topic": topic,
+        "conclusion": conclusion
+    }
+
+
 # --- Gemini Tool Declarations ---
 
 TOOL_DECLARATIONS = [
@@ -267,6 +297,65 @@ TOOL_DECLARATIONS = [
             "required": ["system_name", "description"],
         },
     },
+    {
+        "name": "generate_report",
+        "description": "Generates a final report based on the findings.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "summary": {
+                    "type": "string",
+                    "description": "A high-level summary of the investigation.",
+                },
+                "diagnosis": {
+                    "type": "string",
+                    "description": "The final diagnosis of the problem.",
+                },
+                "actions": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "List of actions recommended or taken.",
+                },
+            },
+            "required": ["summary", "diagnosis", "actions"],
+        },
+    },
+    {
+        "name": "delegate_investigation",
+        "description": "Starts a new sub-investigation or logical branch for a specific topic.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "topic": {
+                    "type": "string",
+                    "description": "The topic or question to investigate.",
+                },
+                "context": {
+                    "type": "string",
+                    "description": "Additional context or background for this investigation branch.",
+                },
+            },
+            "required": ["topic", "context"],
+        },
+    },
+    {
+        "name": "complete_investigation",
+        "description": "Completes a sub-investigation.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "topic": {
+                    "type": "string",
+                    "description": "The topic being completed.",
+                },
+                "conclusion": {
+                    "type": "string",
+                    "description": "The finding or conclusion of this branch.",
+                },
+            },
+            "required": ["topic", "conclusion"],
+        },
+    },
 ]
 
 AVAILABLE_FUNCTIONS = {
@@ -277,4 +366,7 @@ AVAILABLE_FUNCTIONS = {
     "update_todo_list": update_todo_list,
     "update_hypothesis": update_hypothesis,
     "register_system": register_system,
+    "generate_report": generate_report,
+    "delegate_investigation": delegate_investigation,
+    "complete_investigation": complete_investigation,
 }

@@ -13,62 +13,24 @@
     </header>
 
     <div id="main-layout">
-        <!-- Left: chat panel -->
+        <!-- Left: chat panel + Agent Board -->
         <aside id="chat-panel">
-            <div id="chat-messages"></div>
-            <div id="chat-suggestions">
-                <button class="suggestion-btn" data-prompt="Get the weather in London and Tokyo, then create a bar chart comparing their temperatures.">Weather in London &amp; Tokyo + chart</button>
-                <button class="suggestion-btn" data-prompt="Search the products database for electronics, then chart the top 5 by price.">Search products + chart by price</button>
-                <button class="suggestion-btn" data-prompt="What's the weather in New York? Also search sales data for Q1.">NYC weather + Q1 sales</button>
-            </div>
-            <div id="chat-input-area">
-                <input type="text" id="prompt-input" placeholder="Type a message...">
-                <button id="send-btn">Send</button>
-            </div>
-        </aside>
-
-        <!-- Right: diagram pane -->
-        <div id="viz-pane">
-            <div id="sticky-hypothesis" class="hidden">
-                <span class="hypothesis-label">Current Hypothesis:</span>
-                <span id="sticky-hypothesis-text">Waiting for data...</span>
-            </div>
-            <div id="viz-toolbar">
-                <div id="view-toggle">
-                    <button class="toggle-btn active" data-view="sequence">Sequence</button>
-                    <button class="toggle-btn" data-view="dag">DAG</button>
-                </div>
-                <button id="new-chat-btn">New Chat</button>
-            </div>
-            <div id="viz-scroll">
-                <section id="diagram-container">
-                    <svg id="sequence-diagram"></svg>
-                </section>
-                <section id="dag-container" class="hidden">
-                    <svg id="dag-diagram"></svg>
-                </section>
-                <div id="empty-state">
-                    <p>Send a message to see the function calling flow</p>
-                </div>
-            </div>
-        </div>
-
-        <!-- Right: detail panel -->
-        <aside id="detail-panel">
             <div class="panel-tabs">
-                <button class="panel-tab active" data-tab="details">Step Details</button>
+                <button class="panel-tab active" data-tab="chat">Chat</button>
                 <button class="panel-tab" data-tab="board">Agent Board</button>
             </div>
 
-            <div id="tab-details" class="panel-content">
-                <div id="detail-empty">Click a step in the diagram to inspect it</div>
-                <div id="detail-content" class="hidden">
-                    <div id="detail-step-header">
-                        <span id="detail-badge"></span>
-                        <span id="detail-title"></span>
-                    </div>
-                    <div id="detail-meta"></div>
-                    <pre id="detail-json"></pre>
+            <div id="tab-chat" class="panel-content">
+                <div id="chat-messages"></div>
+                <div id="chat-suggestions">
+                    <button class="suggestion-btn" data-prompt="Get the weather in London and Tokyo, then create a bar chart comparing their temperatures.">Weather in London &amp; Tokyo + chart</button>
+                    <button class="suggestion-btn" data-prompt="Search the products database for electronics, then chart the top 5 by price.">Search products + chart by price</button>
+                    <button class="suggestion-btn" data-prompt="What's the weather in New York? Also search sales data for Q1.">NYC weather + Q1 sales</button>
+                    <button class="suggestion-btn" data-prompt="Investigate high latency in the 'checkout' service. Start by registering the system, then delegate separate investigations for 'Database Performance' and 'Payment Gateway'. Finally, generate a report.">Investigate Latency (Tree Demo)</button>
+                </div>
+                <div id="chat-input-area">
+                    <input type="text" id="prompt-input" placeholder="Type a message...">
+                    <button id="send-btn">Send</button>
                 </div>
             </div>
 
@@ -88,6 +50,54 @@
                 <div class="board-section">
                     <h5>Registered Systems</h5>
                     <div id="board-systems-content" class="board-card empty">No systems registered.</div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Right: diagram pane -->
+        <div id="viz-pane">
+            <div id="sticky-hypothesis" class="hidden">
+                <span class="hypothesis-label">Current Hypothesis:</span>
+                <span id="sticky-hypothesis-text">Waiting for data...</span>
+            </div>
+            <div id="viz-toolbar">
+                <div id="view-toggle">
+                    <button class="toggle-btn active" data-view="sequence">Sequence</button>
+                    <button class="toggle-btn" data-view="dag">DAG</button>
+                    <button class="toggle-btn" data-view="tree">Tree</button>
+                </div>
+                <button id="new-chat-btn">New Chat</button>
+            </div>
+            <div id="viz-scroll">
+                <section id="diagram-container">
+                    <svg id="sequence-diagram"></svg>
+                </section>
+                <section id="dag-container" class="hidden">
+                    <svg id="dag-diagram"></svg>
+                </section>
+                <section id="tree-container" class="hidden">
+                    <svg id="tree-diagram"></svg>
+                </section>
+                <div id="empty-state">
+                    <p>Send a message to see the function calling flow</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right: detail panel -->
+        <aside id="detail-panel">
+            <div class="detail-panel-header">
+                <h4>Step Details</h4>
+            </div>
+            <div id="detail-content-wrapper">
+                <div id="detail-empty">Click a step in the diagram to inspect it</div>
+                <div id="detail-content" class="hidden">
+                    <div id="detail-step-header">
+                        <span id="detail-badge"></span>
+                        <span id="detail-title"></span>
+                    </div>
+                    <div id="detail-meta"></div>
+                    <pre id="detail-json"></pre>
                 </div>
             </div>
         </aside>
